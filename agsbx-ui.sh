@@ -18,6 +18,13 @@
 # =====================================================================
 set -uo pipefail
 
+# ---- 颜色（无 TTY 自动关闭，日志清爽）
+if [ -t 1 ]; then
+  C_B='\033[1;36m'; C_C='\033[1;36m'; C_G='\033[1;32m'; C_Y='\033[1;33m'; C_RD='\033[1;31m'; C_D='\033[2m'; C_R='\033[0m'
+else
+  C_B=''; C_C=''; C_G=''; C_Y=''; C_RD=''; C_D=''; C_R=''
+fi
+
 AGSBX_REPO="yonggekkk/argosbx"
 AGSBX_RAW="https://raw.githubusercontent.com/${AGSBX_REPO}/main/argosbx.sh"
 AGSBX_UI_DIR="${AGSBX_UI_DIR:-$HOME/.agsbx-ui}"
@@ -30,12 +37,6 @@ PROTO_VARS="vlpt xhpt vxpt vwpt xupt xcpt vmpt hypt tupt anpt snpt nvpt arpt ssp
 GLOBAL_ORDER="agqc sub subid subpt uuid reym cdnym argo agn agk warp name oap cfip alns hyjpt ippz"
 
 # ---------------------------------------------------------------- 输出
-if [ -t 1 ]; then
-  C_R=$'\033[0m'; C_B=$'\033[1m'; C_G=$'\033[32m'; C_Y=$'\033[33m'
-  C_RD=$'\033[31m'; C_C=$'\033[36m'; C_D=$'\033[2m'
-else
-  C_R=""; C_B=""; C_G=""; C_Y=""; C_RD=""; C_C=""; C_D=""
-fi
 say()  { printf '%b\n' "$*"; }
 line() { printf '%b\n' "${C_D}------------------------------------------------------------${C_R}"; }
 note() { printf '%b[!] %s%b\n' "$C_Y" "$*" "$C_R"; }
@@ -62,11 +63,15 @@ build_cmd_string() { # 输出 var="val" ... 字符串
   local out="" k v
   for k in $PROTO_VARS; do
     kv_has "$k" || continue
-    v="$(kv_get "$k")"; out+="${k}=\"${v//\"/\\\"}\" "
+    v="$(kv_get "$k")"
+    case "$k" in uuid|agk|subid) v='[隐藏]' ;; esac
+    out+="${k}=\"${v//\"/\\\"}\" "
   done
   for k in $GLOBAL_ORDER; do
     kv_has "$k" || continue
-    v="$(kv_get "$k")"; out+="${k}=\"${v//\"/\\\"}\" "
+    v="$(kv_get "$k")"
+    case "$k" in uuid|agk|subid) v='[隐藏]' ;; esac
+    out+="${k}=\"${v//\"/\\\"}\" "
   done
   printf '%s' "${out% }"
 }
@@ -125,23 +130,28 @@ is_installed() {
   pgrep -f 'agsbx/(s|x)' >/dev/null 2>&1 && return 0
   return 1
 }
-save_state() { mkdir -p "$AGSBX_UI_DIR" 2>/dev/null; cp -f "$KV_FILE" "$STATE_FILE" 2>/dev/null || true; }
-load_state() { [ -s "$STATE_FILE" ] || return 1; cp -f "$STATE_FILE" "$KV_FILE" 2>/dev/null; return 0; }
+write_private() {
+  local tmp
+  tmp=$(mktemp "$1.XXXXXX") || return 1
+  if cat > "$tmp" && mv -fT "$tmp" "$1"; then return 0; fi
+  rm -f "$tmp"; return 1
+}
+save_state() { write_private "$STATE_FILE" < "$KV_FILE" || err '配置保存失败，请检查目录权限'; }
+load_state() { [ -s "$STATE_FILE" ] && cp -f "$STATE_FILE" "$KV_FILE"; }
 
 # ================================================================ 执行
 run_upstream() { # run_upstream [子命令]
   local f="$AGSBX_CACHE" cmdstr k v
   resolve_upstream || return 1
   cmdstr="$(build_cmd_string)"
-  mkdir -p "$AGSBX_UI_DIR" 2>/dev/null
-  { [ -n "$cmdstr" ] && printf '%s\n' "$cmdstr"; [ $# -gt 0 ] && printf '%s\n' "$*"; } > "$AGSBX_UI_DIR/last.cmd" 2>/dev/null
-  cp -f "$AGSBX_UI_DIR/last.cmd" "$HOME/agsbx-ui.last" 2>/dev/null || true
 
   say ""
   line
   local nvar; nvar="$(grep -c . "$KV_FILE" 2>/dev/null)"; [ -z "$nvar" ] && nvar=0
   say "${C_B}即将执行（${nvar} 个变量）：${C_R}"
-  printf '%b%s%b\n' "$C_C" "${cmdstr:+$cmdstr }bash agsbx.sh ${*:-}" "$C_R"
+  printf -v cmdstr '%sbash %q' "$cmdstr" "$f"
+  if (( $# )); then cmdstr+=" $*"; fi
+  printf '  %s\n' "$cmdstr"
   line
   ask_yes "确认执行？" || { note "已取消"; return 1; }
 
@@ -154,6 +164,14 @@ run_upstream() { # run_upstream [子命令]
   else
     ( cd "$HOME" && bash "$f" "$@" )
   fi
+  local rc=$?
+  if (( rc )); then err "上游返回错误码 $rc，未更新历史和配置"; return "$rc"; fi
+  local dest
+  for dest in "$AGSBX_UI_DIR/last.cmd" "$HOME/agsbx-ui.last"; do
+    write_private "$dest" <<< "$cmdstr" || err "无法保存历史：$dest"
+  done
+  ok '上游执行完成'
+  return 0
 }
 
 # ================================================================ 显示
@@ -163,7 +181,7 @@ show_selection() {
   for k in $PROTO_VARS; do
     kv_has "$k" || continue
     v="$(kv_get "$k")"
-    if [ -n "$v" ]; then printf '  %-5s = %s\n' "$k" "$v"; else printf '  %-5s = (随机端口)\n' "$k"; fi
+    if [ -n "$v" ]; then printf "  • %s  |  端口：%s\n" "$(proto_desc "$k")" "$v"; else printf '  %-5s = (随机端口)\n' "$k"; fi
     any=1
   done
   [ "$any" -eq 0 ] && say "  ${C_Y}（尚未选择协议）${C_R}"
@@ -196,14 +214,15 @@ proto_desc() {
 # ================================================================ 提问流程
 ask_port() { # ask_port <变量> <提示>；空=随机
   local k="$1" p="$2" v
-  ask "$p（回车=随机端口）" ""
-  v="$ASK_VALUE"
-  if [ -z "$v" ]; then kv_set "$k" ""; ok "$k 已启用（随机端口）"; return; fi
-  if printf '%s' "$v" | grep -Eq '^[0-9]+$' && [ "$v" -ge 1 ] && [ "$v" -le 65535 ]; then
-    kv_set "$k" "$v"; ok "$k 已启用（端口 $v）"
-  else
-    err "端口非法，$k 改为随机端口"; kv_set "$k" ""
-  fi
+  while :; do
+    ask "$p（1–65535，回车随机，q 取消）" ''
+    v=$ASK_VALUE
+    [[ $ASK_EOF == 1 || $v == q ]] && return 1
+    if [[ -z $v || ( $v =~ ^[1-9][0-9]{0,4}$ && $v -le 65535 ) ]]; then
+      kv_set "$k" "$v"; return $?
+    fi
+    err '端口无效，请重新输入'
+  done
 }
 
 menu_protocols() {
@@ -216,11 +235,11 @@ menu_protocols() {
     i=$((i+1))
   done
   while :; do
-    ask "协议编号" ""
-    [ "$ASK_EOF" = 1 ] && return 0
+    ask "协议编号（例如 1 3）" ""
+    [ "$ASK_EOF" = 1 ] && return 1
     sel="$ASK_VALUE"
     [ -z "$sel" ] && break
-    [ "$sel" = "q" ] && return 0
+    [ "$sel" = "q" ] && return 1
     for idx in $sel; do
       if printf '%s' "$idx" | grep -Eq '^[0-9]+$' && [ "$idx" -ge 1 ] && [ "$idx" -le "$n" ]; then
         key="$(printf '%s' "$list" | awk -v n="$idx" '{print $n}')"
@@ -235,7 +254,7 @@ menu_protocols() {
   say "${C_B}== 端口（回车=随机）==${C_R}"
   for k in $PROTO_VARS; do
     kv_has "$k" || continue
-    ask_port "$k" "$k 端口"
+    ask_port "$k" "$(proto_desc "$k")" || return 1
   done
 }
 
@@ -284,7 +303,7 @@ menu_global() {
   kv_put name "$ASK_VALUE"
 
   ask "IPv4/IPv6 配置导出 ippz（4 或 6；留空=自动）" "$(kv_get ippz)"
-  case "$ASK_VALUE" in 4|6) kv_set ippz "$ASK_VALUE" ;; "") ;; *) err "ippz 只能 4 或 6，已忽略" ;; esac
+  case "$ASK_VALUE" in 4|6) kv_set ippz "$ASK_VALUE" ;; "") ;; *) err "ippz 只能是 4 或 6，已忽略" ;; esac
 
   if ask_yes "开放系统所有端口（oap，执行一次即可关闭）？"; then kv_set oap y; fi
 
@@ -325,13 +344,12 @@ has_any_proto() { local k; for k in $PROTO_VARS; do kv_has "$k" && return 0; don
 
 menu_install() {
   kv_clear
-  menu_protocols
+  menu_protocols || { note "已取消配置"; return; }
   has_any_proto || { err "未选择任何协议，返回主菜单"; return; }
   menu_global
-  save_state
   say ""
   show_selection
-  run_upstream || true
+  run_upstream && save_state
 }
 
 menu_rep() {
@@ -340,13 +358,12 @@ menu_rep() {
   say "${C_B}== 复用上次配置（$STATE_FILE）==${C_R}"
   show_selection
   if ask_yes "修改配置后再执行？"; then
-    menu_protocols
+    menu_protocols || { note "已取消配置"; return; }
     menu_global
-    save_state
     show_selection
   fi
   has_any_proto || { err "未选择任何协议"; return; }
-  run_upstream rep || true
+  run_upstream rep && save_state
 }
 
 menu_shortcut() { kv_clear; run_upstream "$1" || true; }
@@ -384,14 +401,66 @@ menu_status() {
   say "  agsbx list / res / upx / ups / upa / del"
 }
 
+install_core() (
+  local arch name=$1 hash tmp dir="$HOME/agsbx"
+  case $(uname -m) in x86_64|amd64) arch=amd64;; arm64|aarch64) arch=arm64;; *) err '不支持此架构'; return 1;; esac
+  case $name-$arch in
+    sing-box-amd64) hash=e65b2468a3da341e2e12f0497014d3ce8456d512483f512f4e629721e61ebe0c;;
+    sing-box-arm64) hash=25f3bfbd90da712229163f835ad8e786cf530453e6ea63bbeba838fd1a0cd586;;
+    xray-amd64) hash=1c5640ac2686869b34620ced0677c46482279bd371fb290dc4bade4a5fec7fcd;;
+    xray-arm64) hash=8c93d7893cbd54510232fa30c3e0a53282b1b531bc949f077976f86ee473bd42;;
+    *) return 1;;
+  esac
+  mkdir -p "$dir" || return 1
+  if [[ -e $dir/$name || -L $dir/$name ]]; then note "$name 已存在，跳过"; return 0; fi
+  tmp=$(mktemp "$dir/.download.XXXXXX") || return 1
+  trap 'rm -f "$tmp"' EXIT
+  curl -fsSL --max-time 120 --retry 1 "https://github.com/$AGSBX_REPO/releases/download/argosbx/$name-$arch" -o "$tmp" || { err "$name 下载失败"; return 1; }
+  [[ $(sha256sum < "$tmp" | cut -d' ' -f1) == "$hash" ]] || { err '校验失败，请核对上游版本'; return 1; }
+  chmod 755 "$tmp" && "$tmp" version && ln -T "$tmp" "$dir/$name" || { err "$name 安装失败"; return 1; }
+  ok "$name 已安装，未启动服务"
+)
+menu_core() {
+  say '  1  Xray    2  Sing-box    3  两者都装    0  返回'
+  ask '选择内核（仅安装，不启动）' ''
+  case $ASK_VALUE in
+    1) install_core xray;; 2) install_core sing-box;;
+    3) install_core xray; install_core sing-box;;
+    0|'') return;; *) err '无效选择';;
+  esac
+}
+
+menu_health() {
+  if ! command -v python3 >/dev/null 2>&1 || ! command -v ss >/dev/null 2>&1; then
+    err '缺少 python3 或 ss（iproute2），无法检查'; return 2
+  fi
+  local base
+  base="$(cd "$(dirname "$0")" && pwd)"
+  if [ ! -f "$base/nodecheck.py" ]; then base="$(dirname "$(command -v agsbx-ui)")"; fi
+  python3 "$base/nodecheck.py" health
+}
+menu_node_test() {
+  if [ "$(id -u)" -eq 0 ]; then
+    err '节点测试会建立本机临时出站连接和客户端进程；为降低风险，请用非 root 账号运行，或在临时副本中执行'; return 2
+  fi
+  if ! command -v python3 >/dev/null 2>&1 || ! command -v ss >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
+    err '缺少 python3、ss 或 curl；节点测试无法运行'; return 2
+  fi
+  local base
+  base="$(cd "$(dirname "$0")" && pwd)"
+  if [ ! -f "$base/nodecheck.py" ]; then base="$(dirname "$(command -v agsbx-ui)")"; fi
+  python3 "$base/nodecheck.py" test
+}
+
 banner() {
-  say ""
-  say "${C_B}============================================================${C_R}"
-  say "${C_B}  Argosbx 交互式菜单壳 agsbx-ui${C_R}"
-  say "  上游：https://github.com/${AGSBX_REPO}    上游版本：${C_G}$(upstream_version "$AGSBX_CACHE")${C_R}"
-  if is_installed; then say "  状态：${C_G}已安装${C_R}（\$HOME/agsbx）"
-  else say "  状态：${C_Y}未检测到安装${C_R}"; fi
-  say "${C_B}============================================================${C_R}"
+  local state='未检测到安装' cfg='暂无'
+  is_installed && state='已检测到安装'
+  [ -s "$STATE_FILE" ] && cfg='可复用'
+  line
+  say "${C_B}  AGSBX UI   /   管理面板${C_R}"
+  say "  $state    上游 $(upstream_version)"
+  say "  本地配置：$cfg"
+  line
 }
 
 usage() {
@@ -416,7 +485,7 @@ main() {
     --help|-h) usage; exit 0 ;;
     --version|-v)
       resolve_upstream >/dev/null 2>&1 || true
-      echo "agsbx-ui 版本：V2.0.0"
+      echo "agsbx-ui 版本：V2.1.0"
       echo "上游 argosbx 版本：$(upstream_version "$AGSBX_CACHE")"
       echo "上游地址：$AGSBX_RAW"
       exit 0 ;;
@@ -430,22 +499,28 @@ main() {
   resolve_upstream || true
   while :; do
     banner
-    say ""
-    say "  1) ${C_B}安装 / 重新配置${C_R}      选择协议与全局项"
-    say "  2) ${C_B}rep${C_R}                  复用上次配置并重建"
-    say "  3) ${C_B}list${C_R}                 显示节点信息"
-    say "  4) ${C_B}res${C_R}                  重启服务"
-    say "  5) ${C_B}upx / ups / upa${C_R}      更新 Xray / Sing-box / Argo 内核"
-    say "  6) ${C_B}del${C_R}                  卸载脚本"
-    say "  7) ${C_B}状态 / 版本${C_R}"
-    say "  0) 退出"
-    say ""
+    say "${C_C}  配置与节点${C_R}"
+    say '  1  新建配置 / 重新安装'
+    say '  2  复用上次配置重建'
+    say '  3  查看节点信息'
+    say "\n${C_C}  服务维护${C_R}"
+    say '  8  安装内核（不启动）'
+    say '  4  重启服务'
+    say '  5  更新内核'
+    say '  9  节点健康检查'
+    say ' 10  全量 HTTPS 连通性测试'
+    say '  7  查看运行状态与版本'
+    line
+    say "  ${C_RD}6  卸载服务${C_R}       0  退出"
     ask "请输入数字" ""
     [ "$ASK_EOF" = 1 ] && { say ""; say "输入结束，退出。"; break; }
     case "$ASK_VALUE" in
       1) menu_install ;;
       2) menu_rep ;;
       3) menu_shortcut list ;;
+      8) menu_core ;;
+      9) menu_health ;;
+      10) menu_node_test ;;
       4) menu_shortcut res ;;
       5)
         ask "选择内核 x=upx(ray) / s=ups(sing-box) / a=upa(argo)" ""
@@ -463,7 +538,7 @@ main() {
       *) err "无效输入：$ASK_VALUE" ;;
     esac
     say ""
-    ask_yes "按回车继续..." >/dev/null 2>&1 || true
+    ask "按回车返回主菜单" ""
   done
 }
 
