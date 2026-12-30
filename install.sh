@@ -5,9 +5,9 @@ case ${1:-} in ''|--run) ;; *) echo '用法：bash install.sh [--run]' >&2; exit
 url=https://raw.githubusercontent.com/GuuVa999/agsbx-ui/main/agsbx-ui.sh
 if (( EUID == 0 )); then dir=/usr/local/bin; else dir=$HOME/bin; fi
 mkdir -p "$dir"
-dest=$dir/agsbx-ui
+dest=$dir/sbx
 [[ ! -d $dest ]] || { echo "目标是目录：$dest" >&2; exit 1; }
-tmp=$(mktemp "$dir/.agsbx-ui.XXXXXX")
+tmp=$(mktemp "$dir/.sbx.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
 src=''
 if [[ -f $0 && ${0##*/} == install.sh ]]; then
@@ -29,4 +29,9 @@ chmod 755 "$tmp"
 mv -f "$tmp" "$dest"
 trap - EXIT
 printf '安装完成，再次打开请运行：%s\n' "$dest"
+# 旧命令 agsbx-ui 已被 sbx 取代；只清理本仓库安装的旧文件。
+old=$dir/agsbx-ui
+if [[ -f $old && ! -L $old ]] && grep -q '交互式菜单壳' "$old" 2>/dev/null; then
+  rm -f "$old" 2>/dev/null && printf '已移除旧命令：%s\n' "$old"
+fi
 if [[ ${1:-} == --run ]]; then exec "$dest"; fi
