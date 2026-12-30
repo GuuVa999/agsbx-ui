@@ -1,22 +1,32 @@
 #!/usr/bin/env bash
-# 一键安装 agsbx-ui 交互壳到 /usr/local/bin/agsbx-ui
-# 用法：bash install.sh    （root 可装到 /usr/local/bin；非 root 装到 ~/bin）
+# bash install.sh [--run]；远程执行时自动下载菜单脚本。
 set -euo pipefail
-
-SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
-SRC="$SRC_DIR/agsbx-ui.sh"
-[ -f "$SRC" ] || { echo "找不到 $SRC"; exit 1; }
-
-if [ "$(id -u)" -eq 0 ]; then
-  BIN_DIR="/usr/local/bin"
-else
-  BIN_DIR="$HOME/bin"
-  mkdir -p "$BIN_DIR"
-  grep -q 'export PATH="\$HOME/bin:\$PATH"' "$HOME/.bashrc" 2>/dev/null || \
-    echo 'export PATH="$HOME/bin:$PATH"' >> "$HOME/.bashrc"
+case ${1:-} in ''|--run) ;; *) echo '用法：bash install.sh [--run]' >&2; exit 2 ;; esac
+url=https://raw.githubusercontent.com/GuuVa999/agsbx-ui/main/agsbx-ui.sh
+if (( EUID == 0 )); then dir=/usr/local/bin; else dir=$HOME/bin; fi
+mkdir -p "$dir"
+dest=$dir/agsbx-ui
+[[ ! -d $dest ]] || { echo "目标是目录：$dest" >&2; exit 1; }
+tmp=$(mktemp "$dir/.agsbx-ui.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+src=''
+if [[ -f $0 && ${0##*/} == install.sh ]]; then
+  src=$(cd "$(dirname "$0")" && pwd)/agsbx-ui.sh
 fi
-
-install -m 755 "$SRC" "$BIN_DIR/agsbx-ui"
-echo "已安装：$BIN_DIR/agsbx-ui"
-echo "现在可以直接运行： agsbx-ui"
-echo "（首次运行会自动拉取上游 argosbx.sh 到 ~/.agsbx-ui/cache/）"
+if [[ -n $src && -f $src ]]; then
+  cat "$src" > "$tmp"
+elif command -v curl >/dev/null 2>&1; then
+  curl -fsSL --connect-timeout 10 --max-time 90 "$url" -o "$tmp"
+elif command -v wget >/dev/null 2>&1; then
+  wget -qO "$tmp" "$url"
+else
+  echo '需要 curl 或 wget' >&2; exit 1
+fi
+grep -q '^#!/.*bash' "$tmp" && grep -q '^main "\$@"' "$tmp" && bash -n "$tmp" || {
+  echo '菜单脚本检查失败，未替换现有版本。' >&2; exit 1
+}
+chmod 755 "$tmp"
+mv -f "$tmp" "$dest"
+trap - EXIT
+printf '安装完成，再次打开请运行：%s\n' "$dest"
+if [[ ${1:-} == --run ]]; then exec "$dest"; fi

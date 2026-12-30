@@ -1,15 +1,9 @@
+## VPS 一键安装并进入菜单
 
-## 快速开始（VPS 一键）
-
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/GuuVa999/agsbx-ui/main/agsbx-ui.sh)
-```
-
-或先落盘再跑：
+需要 Bash 和 curl。在 SSH 终端执行：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/GuuVa999/agsbx-ui/main/agsbx-ui.sh -o ~/agsbx-ui.sh
-bash ~/agsbx-ui.sh
+curl -fsSL https://raw.githubusercontent.com/GuuVa999/agsbx-ui/main/install.sh | bash -s -- --run </dev/tty
 ```
 
-> 需要 root；首跑会联网拉取上游 argosbx.sh 到 ~/.agsbx-ui/cache/。
+root 安装到 `/usr/local/bin/agsbx-ui`，普通用户安装到 `~/bin/agsbx-ui`。涉及防火墙、系统服务等操作通常需要 root。菜单会联网获取上游脚本；安装菜单不等于部署服务。
