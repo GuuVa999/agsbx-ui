@@ -20,9 +20,9 @@ set -uo pipefail
 
 # ---- 颜色（无 TTY 自动关闭，日志清爽）
 if [ -t 1 ]; then
-  C_B='\033[1;36m'; C_G='\033[1;32m'; C_Y='\033[1;33m'; C_RD='\033[1;31m'; C_D='\033[2m'; C_R='\033[0m'
+  C_B='\033[1;36m'; C_C='\033[1;36m'; C_G='\033[1;32m'; C_Y='\033[1;33m'; C_RD='\033[1;31m'; C_D='\033[2m'; C_R='\033[0m'
 else
-  C_B=''; C_G=''; C_Y=''; C_RD=''; C_D=''; C_R=''
+  C_B=''; C_C=''; C_G=''; C_Y=''; C_RD=''; C_D=''; C_R=''
 fi
 
 AGSBX_REPO="yonggekkk/argosbx"
@@ -63,11 +63,15 @@ build_cmd_string() { # 输出 var="val" ... 字符串
   local out="" k v
   for k in $PROTO_VARS; do
     kv_has "$k" || continue
-    v="$(kv_get "$k")"; out+="${k}=\"${v//\"/\\\"}\" "
+    v="$(kv_get "$k")"
+    case "$k" in uuid|agk|subid) v='[隐藏]' ;; esac
+    out+="${k}=\"${v//\"/\\\"}\" "
   done
   for k in $GLOBAL_ORDER; do
     kv_has "$k" || continue
-    v="$(kv_get "$k")"; out+="${k}=\"${v//\"/\\\"}\" "
+    v="$(kv_get "$k")"
+    case "$k" in uuid|agk|subid) v='[隐藏]' ;; esac
+    out+="${k}=\"${v//\"/\\\"}\" "
   done
   printf '%s' "${out% }"
 }
@@ -430,7 +434,10 @@ menu_health() {
   if ! command -v python3 >/dev/null 2>&1 || ! command -v ss >/dev/null 2>&1; then
     err '缺少 python3 或 ss（iproute2），无法检查'; return 2
   fi
-  python3 "$(cd "$(dirname "$0")" && pwd)/nodecheck.py" health
+  local base
+  base="$(cd "$(dirname "$0")" && pwd)"
+  if [ ! -f "$base/nodecheck.py" ]; then base="$(dirname "$(command -v agsbx-ui)")"; fi
+  python3 "$base/nodecheck.py" health
 }
 menu_node_test() {
   if [ "$(id -u)" -eq 0 ]; then
@@ -439,7 +446,10 @@ menu_node_test() {
   if ! command -v python3 >/dev/null 2>&1 || ! command -v ss >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
     err '缺少 python3、ss 或 curl；节点测试无法运行'; return 2
   fi
-  python3 "$(cd "$(dirname "$0")" && pwd)/nodecheck.py" test
+  local base
+  base="$(cd "$(dirname "$0")" && pwd)"
+  if [ ! -f "$base/nodecheck.py" ]; then base="$(dirname "$(command -v agsbx-ui)")"; fi
+  python3 "$base/nodecheck.py" test
 }
 
 banner() {
@@ -475,7 +485,7 @@ main() {
     --help|-h) usage; exit 0 ;;
     --version|-v)
       resolve_upstream >/dev/null 2>&1 || true
-      echo "agsbx-ui 版本：V2.0.0"
+      echo "agsbx-ui 版本：V2.1.0"
       echo "上游 argosbx 版本：$(upstream_version "$AGSBX_CACHE")"
       echo "上游地址：$AGSBX_RAW"
       exit 0 ;;
