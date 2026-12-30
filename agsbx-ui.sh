@@ -477,7 +477,7 @@ menu_status() {
 banner() {
   say ""
   say "${C_B}============================================================${C_R}"
-  say "${C_B}  Argosbx 交互式菜单壳 agsbx-ui${C_R}"
+  say "${C_B}  Argosbx 交互式菜单壳：sbx${C_R}"
   say "  上游：https://github.com/${AGSBX_REPO}    上游版本：${C_G}$(upstream_version "$AGSBX_CACHE")${C_R}"
   if is_installed; then say "  状态：${C_G}已安装${C_R}（\$HOME/agsbx）"
   else say "  状态：${C_Y}未检测到安装${C_R}"; fi
@@ -486,13 +486,13 @@ banner() {
 
 usage() {
   cat <<'EOF'
-agsbx-ui.sh —— argosbx 交互式菜单壳
+sbx —— argosbx 交互式菜单壳
 
 用法：
-  bash agsbx-ui.sh               打开交互菜单
-  bash agsbx-ui.sh --version     显示本壳与上游版本
-  bash agsbx-ui.sh --update      强制刷新上游缓存
-  bash agsbx-ui.sh --help        本帮助
+  sbx              打开交互菜单
+  sbx --version    显示本壳与上游版本
+  sbx --update     强制刷新上游缓存
+  sbx --help       本帮助
 
 环境变量：
   AGSBX_UI_DIR   缓存/状态目录（默认 ~/.agsbx-ui）
@@ -506,7 +506,7 @@ main() {
     --help|-h) usage; exit 0 ;;
     --version|-v)
       resolve_upstream >/dev/null 2>&1 || true
-      echo "agsbx-ui 版本：V2.1.2"
+      echo "sbx 版本：V2.1.3"
       echo "上游 argosbx 版本：$(upstream_version "$AGSBX_CACHE")"
       echo "上游地址：$AGSBX_RAW"
       exit 0 ;;
