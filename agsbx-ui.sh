@@ -172,7 +172,7 @@ show_selection() {
   for k in $PROTO_VARS; do
     kv_has "$k" || continue
     v="$(kv_get "$k")"
-    if [ -n "$v" ]; then printf '  %-5s = %s\n' "$k" "$v"; else printf '  %-5s = (随机端口)\n' "$k"; fi
+    printf '  %s：%s\n' "$(proto_name "$k")" "${v:-随机端口}"
     any=1
   done
   [ "$any" -eq 0 ] && say "  ${C_Y}（尚未选择协议）${C_R}"
@@ -195,7 +195,7 @@ proto_desc() {
     tupt) echo "Tuic                     (Sing-box)" ;;
     anpt) echo "AnyTLS                   (Sing-box)" ;;
     snpt) echo "Snell-v6                 (Sing-box)" ;;
-    nvpt) echo "Naiveproxy               (Sing-box, 需先开启 alns)" ;;
+    nvpt) echo "Naiveproxy               (Sing-box, 需先开启证书)" ;;
     arpt) echo "Any-reality              (Sing-box)" ;;
     sspt) echo "Shadowsocks-2022         (Sing-box)" ;;
     sopt) echo "Socks5                   (Sing-box)" ;;
@@ -203,15 +203,23 @@ proto_desc() {
 }
 
 # ================================================================ 提问流程
-ask_port() { # ask_port <变量> <提示>；空=随机
-  local k="$1" p="$2" v
-  ask "$p（回车=随机端口）" ""
+# 端口提示与协议列表共用名称，不显示内核注释和内部变量名。
+proto_name() {
+  local desc
+  desc=$(proto_desc "$1")
+  printf '%s' "${desc%% *}"
+}
+
+ask_port() {
+  local k="$1" label v
+  label=$(proto_name "$k")
+  ask "$label 端口（回车=随机端口）" ""
   v="$ASK_VALUE"
-  if [ -z "$v" ]; then kv_set "$k" ""; ok "$k 已启用（随机端口）"; return; fi
+  if [ -z "$v" ]; then kv_set "$k" ""; ok "$label 已启用（随机端口）"; return; fi
   if printf '%s' "$v" | grep -Eq '^[0-9]+$' && [ "$v" -ge 1 ] && [ "$v" -le 65535 ]; then
-    kv_set "$k" "$v"; ok "$k 已启用（端口 $v）"
+    kv_set "$k" "$v"; ok "$label 已启用（端口 $v）"
   else
-    err "端口非法，$k 改为随机端口"; kv_set "$k" ""
+    err "$label 端口无效，改为随机端口"; kv_set "$k" ""
   fi
 }
 
@@ -222,11 +230,7 @@ menu_protocols() {
   say ""
   say "${C_B}== 选择协议（单选 8，多选 1 4 8；回车进入端口设置，0 返回）==${C_R}"
   for k in "${names[@]}"; do
-    if [ "$k" = nvpt ]; then
-      printf '  %2d) Naiveproxy               (Sing-box, 需先开启证书)\n' "$i"
-    else
-      printf '  %2d) %s\n' "$i" "$(proto_desc "$k")"
-    fi
+    printf '  %2d) %s\n' "$i" "$(proto_desc "$k")"
     i=$((i+1))
   done
   if has_any_proto; then note "保留原协议，可追加编号；直接回车继续。"; fi
@@ -256,7 +260,7 @@ menu_protocols() {
     for i in "${!selected[@]}"; do
       key=${names[i]}
       kv_has "$key" || kv_set "$key" ""
-      ok "已选择 $key - $(proto_desc "$key")"
+      ok "已选择 $(proto_desc "$key")"
     done
     break
   done
@@ -264,7 +268,7 @@ menu_protocols() {
   say "${C_B}== 端口（回车=随机）==${C_R}"
   for k in "${names[@]}"; do
     kv_has "$k" || continue
-    ask_port "$k" "$k 端口"
+    ask_port "$k"
     [ "$ASK_EOF" = 0 ] || return 1
   done
   return 0
@@ -287,7 +291,7 @@ menu_global() {
   if ask_yes "启用域名/IP证书 TLS（alns）？"; then
     kv_set alns y
     if ! kv_has nvpt; then
-      if ask_yes "顺带启用 Naiveproxy (nvpt)？"; then ask_port nvpt "nvpt 端口"; fi
+      if ask_yes "顺带启用 Naiveproxy？"; then ask_port nvpt; fi
     fi
   fi
 
@@ -324,7 +328,7 @@ menu_global() {
     kv_set sub y
     ask "  订阅链接密码 subid（留空=uuid）" "$(kv_get subid)"
     kv_put subid "$ASK_VALUE"
-    ask "  订阅链接端口 subpt（留空=随机）" "$(kv_get subpt)"
+    ask "  订阅链接端口（留空=随机）" "$(kv_get subpt)"
     kv_put subpt "$ASK_VALUE"
   fi
 
@@ -346,8 +350,8 @@ menu_global() {
           kv_del agn; kv_del agk
         fi
         ;;
-      "") note "未填主协议，已关闭 Argo"; clear_argo ;;
-      *) err "主协议无效，已关闭 Argo"; clear_argo ;;
+      "") note "未填 argo 主协议，跳过" ;;
+      *) err "argo 只能是 vmpt/vwpt/vxpt，已忽略" ;;
     esac
   else
     clear_argo
@@ -502,7 +506,7 @@ main() {
     --help|-h) usage; exit 0 ;;
     --version|-v)
       resolve_upstream >/dev/null 2>&1 || true
-      echo "agsbx-ui 版本：V2.1.1"
+      echo "agsbx-ui 版本：V2.1.2"
       echo "上游 argosbx 版本：$(upstream_version "$AGSBX_CACHE")"
       echo "上游地址：$AGSBX_RAW"
       exit 0 ;;
