@@ -1,5 +1,7 @@
 # agsbx-ui —— argosbx 交互式菜单壳
 
+[快速开始](QUICKSTART.md) · [更新日志](CHANGELOG.md) · **[AI 与人工维护指南：如何更新脚本、测试和回退](AGENTS.md)**
+
 给 [yonggekkk/argosbx](https://github.com/yonggekkk/argosbx) 的 `argosbx.sh` 增加中文终端菜单。交互层只负责收集环境变量并调用上游入口，不复制内核安装、配置生成和服务管理逻辑。
 
 ## VPS 一键安装并打开菜单
@@ -17,6 +19,8 @@ agsbx-ui
 ```
 
 root 安装到 `/usr/local/bin/agsbx-ui`；普通用户安装到 `~/bin/agsbx-ui`，若目录不在 PATH，请直接用完整路径。安装器不会改动启动文件，不创建与上游 `agsbx` 同名的命令。重复安装可更新菜单。
+
+**更新前先区分目标：** 更新交互菜单请重新运行上面的安装命令；刷新 Argosbx 上游脚本缓存用 `agsbx-ui --update`；更新代理内核用主菜单 `5`；管理证书用主菜单 `8`。只更新菜单不需要卸载或重建节点。
 
 本地仓库也可以这样运行：
 
@@ -36,6 +40,9 @@ bash agsbx-ui.sh       # 不安装，直接打开菜单
 | 5 | 更新内核 | `bash argosbx.sh upx`、`ups` 或 `upa` |
 | 6 | 卸载上游服务及配置，不是仅删除菜单 | `bash argosbx.sh del` |
 | 7 | 状态 / 版本检查 | 菜单自带 |
+| 8 | 域名与 IP 证书管理 | 先查看本地状态，确认后调用 [acme-yg](https://github.com/yonggekkk/acme-yg) |
+
+证书管理需要 root。证书和私钥位于 `/root/ygkkkca/`。上游证书工具可能安装依赖或改写系统 DNS，80 端口模式会强制释放端口，重新申请或卸载可能删除已有证书。操作前请备份。申请后需在安装或重建节点时启用域名/IP 证书，不会自动切换现有节点。
 
 其它入口：
 
@@ -112,6 +119,8 @@ vlpt="443" vmpt="8443" warp="s4" sub="y" bash argosbx.sh
 3. 子命令或入口变动：检查 `main()`、`run_upstream()` 与 `AGSBX_RAW`。
 4. 变量改名、取值或默认值变更：同步所有引用，先迁移旧的 `last.env`，不要盲目复用。
 5. 如有不兼容，暂停执行并固定到已核对的上游版本后再测试；仅恢复缓存不能阻止联网刷新。
+
+详细的上游比对、离线测试、版本发布和回退流程见 [AGENTS.md](AGENTS.md)。
 
 ## 兼容性
 
