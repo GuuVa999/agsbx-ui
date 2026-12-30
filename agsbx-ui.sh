@@ -274,6 +274,7 @@ menu_global() {
     kv_put reym "$ASK_VALUE"
   fi
 
+  note "可先在主菜单 8 申请证书；若缺少私钥，启用后上游可能调用证书工具。"
   if ask_yes "启用域名/IP证书 TLS（alns）？"; then
     kv_set alns y
     if ! kv_has nvpt; then
@@ -380,6 +381,50 @@ menu_del() {
   run_upstream del || true
 }
 
+# 只读取证书元数据，不展示私钥，也不把证书工具的输入写入菜单配置。
+cert_status() {
+  local crt=/root/ygkkkca/cert.crt key=/root/ygkkkca/private.key
+  if [[ ! -s $crt || ! -s $key ]]; then
+    note "未找到完整的证书和私钥（/root/ygkkkca）。"
+    return
+  fi
+  say "证书和私钥文件已存在。"
+  if command -v openssl >/dev/null 2>&1; then
+    openssl x509 -in "$crt" -noout -subject -enddate 2>/dev/null || {
+      err "无法解析证书，请检查证书文件。"; return
+    }
+    openssl x509 -in "$crt" -noout -checkend 0 >/dev/null 2>&1 || note "证书可能已过期，请检查。"
+  fi
+}
+
+open_acme() (
+  local url=https://raw.githubusercontent.com/yonggekkk/acme-yg/main/acme.sh tmp
+  cd /root || exit 1
+  tmp=$(mktemp /root/.agsbx-acme.XXXXXX) || exit 1
+  trap 'rm -f "$tmp"' EXIT
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --connect-timeout 10 --max-time 90 "$url" -o "$tmp" || exit 1
+  else
+    wget -qO "$tmp" "$url" || exit 1
+  fi
+  grep -q '^#!/.*bash' "$tmp" && grep -q 'ygkkkca' "$tmp" && bash -n "$tmp" || exit 1
+  HOME=/root bash "$tmp"
+)
+
+menu_cert() {
+  (( EUID == 0 )) || { err "证书管理需要 root 权限。"; return; }
+  say "${C_B}== 域名与 IP 证书管理 ==${C_R}"
+  cert_status
+  say "申请、查询、续期或删除证书：yonggekkk/acme-yg"
+  note "打开工具可能安装或更新软件包、改写系统 DNS。"
+  note "80 端口模式会强制停止占用该端口的进程，可能中断网站。"
+  note "重新申请或卸载可能删除已有证书和配置，请先备份。"
+  ask_yes "下载并运行官方证书工具？" || return 0
+  open_acme || err "证书工具下载、检查或运行失败，请查看上方提示。"
+  cert_status
+  note "申请后请在安装或重建节点时启用域名/IP 证书。本菜单不会自动重建节点。"
+}
+
 menu_status() {
   resolve_upstream || true
   say ""
@@ -438,7 +483,7 @@ main() {
     --help|-h) usage; exit 0 ;;
     --version|-v)
       resolve_upstream >/dev/null 2>&1 || true
-      echo "agsbx-ui 版本：V2.0.1"
+      echo "agsbx-ui 版本：V2.1.0"
       echo "上游 argosbx 版本：$(upstream_version "$AGSBX_CACHE")"
       echo "上游地址：$AGSBX_RAW"
       exit 0 ;;
@@ -460,6 +505,7 @@ main() {
     say "  5) ${C_B}更新内核${C_R}（Xray、Sing-box、Argo）"
     say "  6) ${C_B}卸载脚本和服务${C_R}"
     say "  7) ${C_B}查看运行状态和版本${C_R}"
+    say "  8) ${C_B}证书管理${C_R}（申请、查询、续期、删除）"
     say "  0) 退出"
     say ""
     ask "请输入数字" ""
@@ -480,6 +526,7 @@ main() {
         esac ;;
       6) menu_del ;;
       7) menu_status ;;
+      8) menu_cert ;;
       0) say "再见"; break ;;
       "") ;;
       *) err "无效输入：$ASK_VALUE" ;;
