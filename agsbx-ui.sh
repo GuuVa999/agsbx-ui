@@ -350,8 +350,8 @@ menu_global() {
           kv_del agn; kv_del agk
         fi
         ;;
-      "") note "未填 argo 主协议，跳过" ;;
-      *) err "argo 只能是 vmpt/vwpt/vxpt，已忽略" ;;
+      "") note "未填主协议，已关闭 Argo"; clear_argo ;;
+      *) err "主协议无效，已关闭 Argo"; clear_argo ;;
     esac
   else
     clear_argo
