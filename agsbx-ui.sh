@@ -121,8 +121,13 @@ upstream_version() {
   [ -n "$v" ] && echo "$v" || echo 未知
 }
 is_installed() {
-  [ -d "$HOME/agsbx" ] && { [ -f "$HOME/agsbx/sh.txt" ] || [ -x "$HOME/agsbx/xray" ] || [ -x "$HOME/agsbx/sing-box" ]; } && return 0
-  pgrep -f 'agsbx/(s|x)' >/dev/null 2>&1 && return 0
+  local dir="$HOME/agsbx" exe target
+  [[ -f $dir/sh.txt || -f $dir/sb.json || -f $dir/xr.json || -x $dir/xray || -x $dir/sing-box ]] && return 0
+  [[ -d $dir ]] || return 1
+  for exe in /proc/[0-9]*/exe; do
+    target=$(readlink "$exe" 2>/dev/null) || continue
+    case "$target" in "$dir/xray"*|"$dir/sing-box"*) return 0 ;; esac
+  done
   return 1
 }
 save_state() { mkdir -p "$AGSBX_UI_DIR" 2>/dev/null; cp -f "$KV_FILE" "$STATE_FILE" 2>/dev/null || true; }
@@ -133,27 +138,31 @@ run_upstream() { # run_upstream [子命令]
   local f="$AGSBX_CACHE" cmdstr k v
   resolve_upstream || return 1
   cmdstr="$(build_cmd_string)"
+  if [[ ${1:-} == rep ]]; then
+    note "将使用 rep 重建配置，服务会短暂中断，未选择的协议将被移除。"
+  fi
+  line
+  printf '%s\n' "${cmdstr:+$cmdstr }bash argosbx.sh${*:+ $*}"
+  line
+  ask_yes "确认执行？" || { note "已取消"; return 1; }
+  if [[ $# == 0 || ${1:-} == rep ]]; then save_state; fi
   mkdir -p "$AGSBX_UI_DIR" 2>/dev/null
   { [ -n "$cmdstr" ] && printf '%s\n' "$cmdstr"; [ $# -gt 0 ] && printf '%s\n' "$*"; } > "$AGSBX_UI_DIR/last.cmd" 2>/dev/null
   cp -f "$AGSBX_UI_DIR/last.cmd" "$HOME/agsbx-ui.last" 2>/dev/null || true
-
-  say ""
-  line
-  local nvar; nvar="$(grep -c . "$KV_FILE" 2>/dev/null)"; [ -z "$nvar" ] && nvar=0
-  say "${C_B}即将执行（${nvar} 个变量）：${C_R}"
-  printf '%b%s%b\n' "$C_C" "${cmdstr:+$cmdstr }bash agsbx.sh ${*:-}" "$C_R"
-  line
-  ask_yes "确认执行？" || { note "已取消"; return 1; }
 
   local -a envs=()
   while IFS='=' read -r k v; do
     [ -n "$k" ] && envs+=("$k=$v")
   done < "$KV_FILE"
-  if [ "${#envs[@]}" -gt 0 ]; then
-    ( cd "$HOME" && env "${envs[@]}" bash "$f" "$@" )
-  else
-    ( cd "$HOME" && bash "$f" "$@" )
-  fi
+  (
+    cd "$HOME" || exit 1
+    if [[ $# == 0 || ${1:-} == rep ]]; then unset argo agqc agn agk; fi
+    if [ "${#envs[@]}" -gt 0 ]; then
+      env "${envs[@]}" bash "$f" "$@"
+    else
+      bash "$f" "$@"
+    fi
+  )
 }
 
 # ================================================================ 显示
@@ -319,14 +328,14 @@ menu_global() {
     kv_put subpt "$ASK_VALUE"
   fi
 
-  if ask_yes "启用 Argo 隧道（argo）？"; then
+  if ask_yes "启用 Argo 隧道？（直接回车默认关闭）"; then
     say "  主协议可选：vmpt(Vmess-ws) / vwpt(Vless-ws-enc) / vxpt(Vless-xhttp-enc，仅固定隧道)"
     ask "  输入 argo 主协议" "$(kv_get argo)"
     case "$ASK_VALUE" in
       vmpt|vwpt|vxpt)
         kv_set argo "$ASK_VALUE"
-        kv_set "$ASK_VALUE" ""
-        if ask_yes "  使用 UDP 模式（agqc=y）？"; then kv_set agqc y; fi
+        kv_has "$ASK_VALUE" || kv_set "$ASK_VALUE" ""
+        if ask_yes "  使用 UDP 模式（agqc=y）？"; then kv_set agqc y; else kv_del agqc; fi
         ask "  Argo 固定隧道域名 agn（留空=临时隧道）" "$(kv_get agn)"
         if [ -n "$ASK_VALUE" ]; then
           kv_set agn "$ASK_VALUE"
@@ -337,11 +346,18 @@ menu_global() {
           kv_del agn; kv_del agk
         fi
         ;;
-      "") note "未填 argo 主协议，跳过" ;;
-      *) err "argo 只能是 vmpt/vwpt/vxpt，已忽略" ;;
+      "") note "未填主协议，已关闭 Argo"; clear_argo ;;
+      *) err "主协议无效，已关闭 Argo"; clear_argo ;;
     esac
+  else
+    clear_argo
   fi
   return 0
+}
+
+clear_argo() {
+  local k
+  for k in argo agqc agn agk; do kv_del "$k"; done
 }
 
 has_any_proto() { local k; for k in $PROTO_VARS; do kv_has "$k" && return 0; done; return 1; }
@@ -351,10 +367,14 @@ menu_install() {
   menu_protocols || return 2
   has_any_proto || { err "未选择任何协议，返回主菜单"; return; }
   menu_global
-  save_state
   say ""
   show_selection
-  run_upstream || true
+  if is_installed; then
+    note "检测到已安装 Argosbx，自动追加 rep。"
+    run_upstream rep || true
+  else
+    run_upstream || true
+  fi
 }
 
 menu_rep() {
@@ -365,7 +385,6 @@ menu_rep() {
   if ask_yes "修改配置后再执行？"; then
     menu_protocols || return 2
     menu_global
-    save_state
     show_selection
   fi
   has_any_proto || { err "未选择任何协议"; return; }
@@ -483,7 +502,7 @@ main() {
     --help|-h) usage; exit 0 ;;
     --version|-v)
       resolve_upstream >/dev/null 2>&1 || true
-      echo "agsbx-ui 版本：V2.1.0"
+      echo "agsbx-ui 版本：V2.1.1"
       echo "上游 argosbx 版本：$(upstream_version "$AGSBX_CACHE")"
       echo "上游地址：$AGSBX_RAW"
       exit 0 ;;
