@@ -19,125 +19,67 @@ vlpt="443" vmpt="8443" warp="s4" uuid="xxx" sub="y" \
 
 因此交互壳只需要做三件事：
 
-1. **问**：把每个变量问清楚（协议/端口/全局项）；
-2. **组装**：生成同样的环境变量；
-3. **调用**：`env 变量=值 bash argosbx.sh [子命令]`。
+1. 询问用户启用哪些协议/端口/全局变量；
+2. 组装为 `KEY=value` 环境变量；
+3. 调用上游脚本并等待其完成。
 
-上游逻辑（写配置、下内核、起服务、出节点）**一行都没抄**，所以：
+上游每次执行前自动从 GitHub Raw 拉取最新脚本，失败时回退到缓存。
 
-- 上游更新 → 壳不用改就能用（协议实现、CDN/WARP 组合逻辑全在上游）；
-- 上游**新增变量/协议** → 只改壳顶部的两个列表（见第 5 节）。
-
-上游脚本本身每次运行都从 GitHub Raw 拉取（和官方一行命令等价），缓存在
-`~/.agsbx-ui/cache/argosbx.sh`，断网时用缓存兜底 —— 这就是「跟着项目更新」的机制。
-
-## 2. 安装与使用
+## 2. 快速开始
 
 ```bash
-# 方式 A：装成全局命令（推荐）
+bash <(curl -fsSL https://raw.githubusercontent.com/GuuVa999/agsbx-ui/main/agsbx-ui.sh)
+```
+
+或先落盘再跑：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/GuuVa999/agsbx-ui/main/agsbx-ui.sh -o ~/agsbx-ui.sh
+bash ~/agsbx-ui.sh
+```
+
+需要 root。首次运行会联网拉取上游脚本到 `~/.agsbx-ui/cache/`。
+
+## 3. 安装到 PATH
+
+```bash
+git clone https://github.com/GuuVa999/agsbx-ui.git
+cd agsbx-ui
 bash install.sh
 agsbx-ui
-
-# 方式 B：不安装，直接跑
-bash agsbx-ui.sh
 ```
 
-菜单项：
+## 4. 菜单
 
-| 选项 | 作用 | 等价上游命令 |
-|---|---|---|
-| 1 | 安装 / 重新配置（选协议 + 全局项） | `变量... bash argosbx.sh` |
-| 2 | rep：复用上次配置重建 | `变量... bash argosbx.sh rep` |
-| 3 | list：显示节点信息 | `bash argosbx.sh list` |
-| 4 | res：重启服务 | `bash argosbx.sh res` |
-| 5 | 更新内核 | `bash argosbx.sh upx\|ups\|upa` |
-| 6 | del：卸载 | `bash argosbx.sh del` |
-| 7 | 状态 / 版本检查 | 壳自带（不调上游） |
+- `1` 新建安装配置，选择协议和全局参数。
+- `2` 复用上次配置重建。
+- `3` 调用上游 `list` 显示节点信息。
+- `4` 调用上游 `res` 重启服务。
+- `5` 更新 Xray、Sing-box 或 Argo 内核。
+- `6` 调用上游 `del` 卸载（执行前二次确认）。
+- `7` 查看版本和运行状态。
+- `8` 安装 Xray、Sing-box 或两者；SHA-256 校验成功后安装，不启动服务，已有文件跳过。
+- `9` 本地监听检查：读取本机 `~/agsbx/xr.json` 和 `sb.json`，通过 `ss` 查询监听端口及进程，不建立客户端连接。
+- `10` 全量 HTTPS 测试：使用 Python 3 临时生成客户端配置，逐个请求 `https://example.com/` 并校验返回正文。测试进程和配置在退出时清理，不更改防火墙和服务配置。需要 `python3`、`curl`、`iproute2`、内核支持及允许的外网连接；建议从非 root 账号执行。测试使用回环端连接，不代表公网入口、域名 DNS、Argo 固定隧道或客户端订阅已验证。
 
-其它入口：
+SS-2022 和 SOCKS5 按用户要求显示为跳过。NaiveProxy 需满足上游生成的 TLS/ALNS 配置；缺字段时脚本报告失败而不修改配置。测试失败只表示本机当前配置/内核无法通过该检查，不等同于所有客户端均不可用。
+
+项目只检查当前安装目录中的节点。未配置协议的服务端不会生成入站，也不会出现在结果中。
+
+## 5. 配置与安全
+
+- 不自动开放防火墙端口；服务端安装仍由上游脚本执行。
+- 安装内核会下载指定架构的 Xray/Sing-box 发布资产，并核对固定 SHA-256；已有同名文件不覆盖。
+- 本地检查不读取或上传节点分享链接，不把密钥写入项目目录。
+- `nodecheck.py` 是诊断辅助工具，仅启动短时本机客户端测试并清理自身临时配置。
+- `last.cmd` 保存脱敏命令摘要，不可用于直接重放。
+
+## 6. 测试与报告问题
 
 ```bash
-bash agsbx-ui.sh --version   # 本壳版本 + 上游版本
-bash agsbx-ui.sh --update    # 强制刷新上游缓存
-bash agsbx-ui.sh --help
+bash -n agsbx-ui.sh
+python3 -m py_compile nodecheck.py
+bash test-menu.sh
 ```
 
-## 3. 交互问答怎么对应上游变量
-
-### 协议（存在即启用；值=端口，空=随机）
-
-| 变量 | 协议 | 内核 |
-|---|---|---|
-| `vlpt` | Vless-tcp-reality-enc | Xray |
-| `xhpt` | Vless-xhttp-reality-enc | Xray |
-| `vxpt` | Vless-xhttp-enc（Argo 固定隧道） | Xray |
-| `vwpt` | Vless-ws-enc | Xray |
-| `xupt` | Vless-xhttp-tls-UDP | Xray |
-| `xcpt` | Vless-xhttp-tls-TCP/UDP | Xray |
-| `vmpt` | Vmess-ws | Sing-box |
-| `hypt` | Hysteria2 | Sing-box |
-| `tupt` | Tuic | Sing-box |
-| `anpt` | AnyTLS | Sing-box |
-| `snpt` | Snell-v6 | Sing-box |
-| `nvpt` | Naiveproxy（需先开 `alns`） | Sing-box |
-| `arpt` | Any-reality | Sing-box |
-| `sspt` | Shadowsocks-2022 | Sing-box |
-| `sopt` | Socks5 | Sing-box |
-
-### 全局项
-
-| 变量 | 作用 |
-|---|---|
-| `uuid` | UUID 密码（空=随机） |
-| `reym` | Reality 域名（空=apple.com） |
-| `alns` | `y`=启用域名/IP 证书 TLS |
-| `cfip` | CDN 优选 IP 域名（最多 2 个，空格分隔） |
-| `cdnym` | CF 解析 IP 的域名（回源/80 端口 CDN） |
-| `hyjpt` | Hysteria2 端口跳跃（如 `123:456 789`） |
-| `warp` | WARP 出站组合（15 种：`s s4 s6 x x4 x6 s4x4 s4x6 s6x4 s6x6 sx4 sx6 s4x s6x sx`） |
-| `name` | 节点名前缀 |
-| `ippz` | 导出 IPv4(`4`) / IPv6(`6`) |
-| `oap` | `y`=开放系统所有端口（执行一次） |
-| `sub` / `subid` / `subpt` | 本地订阅链接开关 / 密码 / 端口 |
-| `argo` / `agqc` / `agn` / `agk` | Argo 主协议 / UDP 模式 / 固定域名 / Token |
-
-壳只在**相关协议被选中时**才问对应问题（例如选了 reality 系才问 `reym`，选了
-`vmpt/vxpt/vwpt/xcpt` 才问 `cfip`/`cdnym`），避免生成无效变量。
-
-## 4. 目录与文件
-
-```
-~/.agsbx-ui/
-  cache/argosbx.sh    上游脚本缓存（每次运行自动刷新，断网兜底）
-  last.env            上次的变量表（供 rep 复用）
-  last.cmd            上次的完整命令行（排错/复现）
-~/agsbx-ui.last       同上，方便直接 cat
-~/agsbx/              上游自己的安装目录（内核/配置/节点文件）
-```
-
-## 5. 上游接口变了怎么办（适配点清单）
-
-只看两个列表 + 一处调用：
-
-1. **新增协议变量** → 改 `PROTO_VARS`（第 28 行）并给 `proto_desc()` 加一行说明。
-2. **新增全局变量** → 改 `GLOBAL_ORDER`（第 30 行），在 `menu_global()` 里加一段
-   `ask ...; kv_put 变量 "$ASK_VALUE"`。
-3. **新增子命令**（类似 list/res/rep）→ 在 `main()` 的 case 里加分支，调
-   `run_upstream <子命令>`。
-4. **上游改了变量名** → 只需改列表里的名字，壳不用动逻辑。
-5. **上游把某个变量改成必填/取值变了** → 改对应 `ask` 的校验。
-
-> 判断上游有没有变：`bash agsbx-ui.sh --update` 后看版本号；
-> 或 `curl -s .../argosbx.sh | sed -n '7p'` 看上游那一行 `for v in ...` 的变量表。
-
-## 6. 兼容性
-
-- 依赖：`bash`、`curl` 或 `wget`、`awk`/`sed`/`grep`（VPS 默认都有）。
-- 不用 bash 关联数组（用临时键值文件），bash 3.x/4.x/5.x 均可。
-- 需要 root（上游本身要求 root）。
-- 支持 Alpine / Debian / Ubuntu（上游支持的系统）。
-
-## 7. 与「一行命令」共存
-
-壳不会改上游的安装方式：`agsbx` 快捷命令、`~/agsbx/` 目录、crontab、systemd
-服务都由上游自己创建。想不用壳了，直接 `agsbx del` 或 `bash agsbx-ui.sh` 选 6 即可。
+请提交版本、操作系统、错误输出（注意先删去 UUID、密码、密钥、域名和 IP）。
