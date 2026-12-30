@@ -213,7 +213,11 @@ menu_protocols() {
   say ""
   say "${C_B}== 选择协议（单选 8，多选 1 4 8；回车进入端口设置，0 返回）==${C_R}"
   for k in "${names[@]}"; do
-    printf '  %2d) %-5s %s\n' "$i" "$k" "$(proto_desc "$k")"
+    if [ "$k" = nvpt ]; then
+      printf '  %2d) Naiveproxy               (Sing-box, 需先开启证书)\n' "$i"
+    else
+      printf '  %2d) %s\n' "$i" "$(proto_desc "$k")"
+    fi
     i=$((i+1))
   done
   if has_any_proto; then note "保留原协议，可追加编号；直接回车继续。"; fi
@@ -449,13 +453,13 @@ main() {
   while :; do
     banner
     say ""
-    say "  1) ${C_B}安装 / 重新配置${C_R}      选择协议与全局项"
-    say "  2) ${C_B}rep${C_R}                  复用上次配置并重建"
-    say "  3) ${C_B}list${C_R}                 显示节点信息"
-    say "  4) ${C_B}res${C_R}                  重启服务"
-    say "  5) ${C_B}upx / ups / upa${C_R}      更新 Xray / Sing-box / Argo 内核"
-    say "  6) ${C_B}del${C_R}                  卸载脚本"
-    say "  7) ${C_B}状态 / 版本${C_R}"
+    say "  1) ${C_B}安装或重新配置${C_R}"
+    say "  2) ${C_B}使用上次配置重建${C_R}"
+    say "  3) ${C_B}查看节点信息${C_R}"
+    say "  4) ${C_B}重启服务${C_R}"
+    say "  5) ${C_B}更新内核${C_R}（Xray、Sing-box、Argo）"
+    say "  6) ${C_B}卸载脚本和服务${C_R}"
+    say "  7) ${C_B}查看运行状态和版本${C_R}"
     say "  0) 退出"
     say ""
     ask "请输入数字" ""
