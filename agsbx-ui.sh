@@ -207,36 +207,54 @@ ask_port() { # ask_port <变量> <提示>；空=随机
 }
 
 menu_protocols() {
-  local i=1 k sel idx key n=0 list=""
-  for k in $PROTO_VARS; do list="$list $k"; n=$((n+1)); done
+  local i=1 k idx key valid
+  local -a names choices selected
+  read -r -a names <<< "$PROTO_VARS"
   say ""
-  say "${C_B}== 选择协议（编号可多选，空格分隔；回车结束，q 返回）==${C_R}"
-  for k in $PROTO_VARS; do
+  say "${C_B}== 选择协议（单选 8，多选 1 4 8；回车进入端口设置，0 返回）==${C_R}"
+  for k in "${names[@]}"; do
     printf '  %2d) %-5s %s\n' "$i" "$k" "$(proto_desc "$k")"
     i=$((i+1))
   done
+  if has_any_proto; then note "保留原协议，可追加编号；直接回车继续。"; fi
   while :; do
     ask "协议编号" ""
-    [ "$ASK_EOF" = 1 ] && return 0
-    sel="$ASK_VALUE"
-    [ -z "$sel" ] && break
-    [ "$sel" = "q" ] && return 0
-    for idx in $sel; do
-      if printf '%s' "$idx" | grep -Eq '^[0-9]+$' && [ "$idx" -ge 1 ] && [ "$idx" -le "$n" ]; then
-        key="$(printf '%s' "$list" | awk -v n="$idx" '{print $n}')"
-        kv_set "$key" ""
-        ok "已启用 $key - $(proto_desc "$key")"
-      else
-        err "无效编号: $idx"
+    [ "$ASK_EOF" = 0 ] || return 1
+    read -r -a choices <<< "$ASK_VALUE"
+    if (( ${#choices[@]} == 0 )); then
+      has_any_proto && break
+      err "请至少选择一个协议，或输入 0 返回。"
+      continue
+    fi
+    if (( ${#choices[@]} == 1 )); then
+      case ${choices[0]} in 0|q|Q) return 1 ;; esac
+    fi
+    selected=()
+    valid=1
+    for idx in "${choices[@]}"; do
+      if [[ ! $idx =~ ^[1-9][0-9]?$ ]] || (( idx > ${#names[@]} )); then
+        err "编号应为 1 到 ${#names[@]}，请重新输入整行。"
+        valid=0
+        break
       fi
+      selected[idx-1]=1
     done
+    (( valid )) || continue
+    for i in "${!selected[@]}"; do
+      key=${names[i]}
+      kv_has "$key" || kv_set "$key" ""
+      ok "已选择 $key - $(proto_desc "$key")"
+    done
+    break
   done
   say ""
   say "${C_B}== 端口（回车=随机）==${C_R}"
-  for k in $PROTO_VARS; do
+  for k in "${names[@]}"; do
     kv_has "$k" || continue
     ask_port "$k" "$k 端口"
+    [ "$ASK_EOF" = 0 ] || return 1
   done
+  return 0
 }
 
 menu_global() {
@@ -325,7 +343,7 @@ has_any_proto() { local k; for k in $PROTO_VARS; do kv_has "$k" && return 0; don
 
 menu_install() {
   kv_clear
-  menu_protocols
+  menu_protocols || return 2
   has_any_proto || { err "未选择任何协议，返回主菜单"; return; }
   menu_global
   save_state
@@ -340,7 +358,7 @@ menu_rep() {
   say "${C_B}== 复用上次配置（$STATE_FILE）==${C_R}"
   show_selection
   if ask_yes "修改配置后再执行？"; then
-    menu_protocols
+    menu_protocols || return 2
     menu_global
     save_state
     show_selection
@@ -416,7 +434,7 @@ main() {
     --help|-h) usage; exit 0 ;;
     --version|-v)
       resolve_upstream >/dev/null 2>&1 || true
-      echo "agsbx-ui 版本：V2.0.0"
+      echo "agsbx-ui 版本：V2.0.1"
       echo "上游 argosbx 版本：$(upstream_version "$AGSBX_CACHE")"
       echo "上游地址：$AGSBX_RAW"
       exit 0 ;;
@@ -443,8 +461,8 @@ main() {
     ask "请输入数字" ""
     [ "$ASK_EOF" = 1 ] && { say ""; say "输入结束，退出。"; break; }
     case "$ASK_VALUE" in
-      1) menu_install ;;
-      2) menu_rep ;;
+      1) menu_install; [ $? -eq 2 ] && continue ;;
+      2) menu_rep; [ $? -eq 2 ] && continue ;;
       3) menu_shortcut list ;;
       4) menu_shortcut res ;;
       5)
@@ -463,7 +481,7 @@ main() {
       *) err "无效输入：$ASK_VALUE" ;;
     esac
     say ""
-    ask_yes "按回车继续..." >/dev/null 2>&1 || true
+    ask "按回车返回主菜单" ""
   done
 }
 
