@@ -20,7 +20,7 @@ sbx
 
 root 安装到 `/usr/local/bin/sbx`；普通用户安装到 `~/bin/sbx`，若目录不在 PATH，请直接用完整路径。安装器会在确认是本仓库旧版脚本后移除旧命令 `agsbx-ui`；`~/.agsbx-ui/` 状态目录和 `~/agsbx-ui.last` 保持原名，原有配置继续可用。安装器不会改动启动文件，不创建与上游 `agsbx` 同名的命令。重复安装可更新菜单。
 
-**更新前先区分目标：** 更新交互菜单请重新运行上面的安装命令；刷新 Argosbx 上游脚本缓存用 `sbx --update`；更新代理内核用主菜单 `5`；管理证书用主菜单 `8`。只更新菜单不需要卸载或重建节点。
+**更新前先区分目标：** 更新交互菜单请重新运行上面的安装命令；刷新 Argosbx 上游脚本缓存用 `sbx --update`；更新代理内核用主菜单 `5`；管理证书用主菜单 `8`；Argo-suoha 由主菜单 `9` 每次下载官方最新脚本。只更新菜单不需要卸载或重建节点。
 
 本地仓库也可以这样运行：
 
@@ -41,8 +41,18 @@ bash agsbx-ui.sh       # 不安装，直接打开菜单
 | 6 | 卸载上游服务及配置，不是仅删除菜单 | `bash argosbx.sh del` |
 | 7 | 状态 / 版本检查 | 菜单自带 |
 | 8 | 域名与 IP 证书管理 | 先查看本地状态，确认后调用 [acme-yg](https://github.com/yonggekkk/acme-yg) |
+| 9 | Argo-suoha 独立隧道（VMess/VLESS，无需公网 IP） | 确认后调用 [ttttwei/Argo-suoha](https://github.com/ttttwei/Argo-suoha) 官方 `suoha.sh` |
 
 证书管理需要 root。证书和私钥位于 `/root/ygkkkca/`。上游证书工具可能安装依赖或改写系统 DNS，80 端口模式会强制释放端口，重新申请或卸载可能删除已有证书。操作前请备份。申请后需在安装或重建节点时启用域名/IP 证书，不会自动切换现有节点。
+
+### Argo-suoha 独立隧道
+
+主菜单 `9` 是独立于 Argosbx 的 [Argo-suoha](https://github.com/ttttwei/Argo-suoha) 入口，适合没有公网 IP 或 NAT 的机器。它需要 root；先确认，再下载官方 `suoha.sh` 到临时文件，校验后从 `/root` 运行，交互流程由官方脚本接管。
+
+- **两种模式：** 梭哈模式不需要域名，重启后失效；服务模式需要 Cloudflare 托管域名，重启后保留，安装后可用 `suoha` 命令管理。
+- **端口：** 节点链接使用 Cloudflare 边缘的 `80/443`，VPS 本地 Xray 只监听 `localhost` 的随机端口，不占用本地 `80`，因此不会直接占用 acme-yg 的 80 端口。但它会结束系统中命令行含 `xray` 的进程，并写入 `/lib/systemd/system/xray.service`、`cloudflared.service`，卸载会删除 `~/.cloudflared`；如果已安装 Argosbx，请先备份，谨慎同时使用。
+- **不会自动做的事：** 本菜单不会自动放行或关闭防火墙端口，不会自动卸载 Argo-suoha，也不会自动重建 Argosbx 节点。
+- **使用前：** 官方脚本会下载 Xray/cloudflared，可能安装 `unzip` 等依赖；服务模式会登录 Cloudflare 并写入 systemd 单元。只更新菜单时重新运行上方安装命令；Argo-suoha 自身的脚本在每次从菜单 `9` 打开时重新下载。
 
 其它入口：
 

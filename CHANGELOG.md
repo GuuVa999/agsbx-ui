@@ -2,6 +2,14 @@
 
 记录的是本仓库交互菜单的变化，不是 Argosbx 内核或证书工具的版本。按时间倒序排列，版本号以脚本自报为准。维护者请先看 [AGENTS.md](AGENTS.md)。
 
+## 2026-12-31 · V2.2.0 — 新增 Argo-suoha 独立隧道入口
+
+- 主菜单新增 `9）Argo-suoha 独立隧道`，调用 [ttttwei/Argo-suoha](https://github.com/ttttwei/Argo-suoha) 官方 `suoha.sh`，不复制其业务逻辑。进入后先显示 `/opt/suoha` 安装状态，说明梭哈模式（临时、重启失效）和服务模式（需要 Cloudflare 托管域名）的区别。
+- 需用户确认后才把官方脚本下载到 `/root` 下的临时文件，校验 Bash 文件头、`suoha` 标识和 `bash -n` 后，从 `/root` 运行；保留官方脚本的交互输入。需要 root 权限，不自动修改防火墙、不自动卸载、不自动重建 Argosbx 节点。
+- 明确提示与 Argosbx 的隔离关系：Argo-suoha 的节点链路走 Cloudflare 边缘 `80/443`，VPS 本地 Xray 只监听 `localhost` 随机端口，**不占用本地 `80` 端口**；但官方脚本会结束系统中命令行含 `xray` 的进程，并写入 `/lib/systemd/system/xray.service`、`cloudflared.service`，卸载会删除 `~/.cloudflared`。检测到已安装 Argosbx 时额外警告，避免误中断现有 Xray 节点。
+- 同步更新 `--help` 的上游调用说明；主菜单保持 `8` 证书管理、`9` Argo-suoha，协议列表编号不变。
+- 验证：`bash -n agsbx-ui.sh`、`--help`、`--version`、模拟上游取消/确认运行、临时文件清理和原有菜单回归；**未在真实 VPS 运行 Argo-suoha 服务模式，未实测真实证书签发或续期**。
+
 ## 2026-12-30 · V2.1.3 — 菜单命令改为 sbx
 
 - 安装后的菜单命令由 `agsbx-ui` 改为 `sbx`；`--help`、`--version` 和横幅同步改名。

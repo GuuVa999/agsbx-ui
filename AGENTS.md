@@ -1,6 +1,6 @@
 # agsbx-ui 维护指南（AI 与人工维护者）
 
-这是 [GuuVa999/agsbx-ui](https://github.com/GuuVa999/agsbx-ui) 的交接文档。**先读本文件、[更新日志](CHANGELOG.md) 和 [README](README.md)，再看当前分支的实际代码。** 本文以 V2.1.3 为基线，不要把历史对话、旧截图或行号当成最新实现。
+这是 [GuuVa999/agsbx-ui](https://github.com/GuuVa999/agsbx-ui) 的交接文档。**先读本文件、[更新日志](CHANGELOG.md) 和 [README](README.md)，再看当前分支的实际代码。** 本文以 V2.2.0 为基线，不要把历史对话、旧截图或行号当成最新实现。
 
 ## 1. 先判断要更新什么
 
@@ -10,6 +10,7 @@
 | 更新 Argosbx 上游脚本 | `sbx --update` 仅尝试刷新缓存 | 不会自动适配新增字段，也不等于更新内核 |
 | 更新 Xray、Sing-box、Argo 内核 | 主菜单 5，分别交给上游 `upx`、`ups`、`upa` | 不为此改安装器或重建节点 |
 | 管理证书 | 主菜单 8，确认后独立调用 `acme-yg` | 不要自动签发、续期、删除或重建节点 |
+| 管理 Argo-suoha 独立隧道 | 主菜单 9，确认后下载运行 ttttwei/Argo-suoha 的 `suoha.sh` | 不要与 Argosbx 的 Argo 混淆；它可能结束 xray 进程并写 xray.service/cloudflared.service，不自动操作生产 VPS |
 | 只写说明 | 改 Markdown，记录真实提交 | 不改脚本、不虚增版本号 |
 
 **仓库只做终端交互。** 生成节点配置、下载内核、管理服务由 Argosbx 负责；证书业务由 acme-yg 负责。不要复制上游脚本到仓库，不要假设上游支持未经核实的命令行参数。用户请求改代码或上传 GitHub，不等于授权你在生产 VPS 执行部署、开放端口、重建、卸载或操作证书。
@@ -25,12 +26,14 @@
 | 下载、缓存、版本识别 | `AGSBX_RAW`、`fetch_upstream()`、`resolve_upstream()`、`upstream_version()` | `main()` 中 `--version` 和 `--update`；检查失败时是否沿用旧缓存 |
 | 实际执行、快捷命令 | `run_upstream()`、`menu_shortcut()`、`menu_del()` | 预览字符串不是执行入口；真实参数来自键值表和位置参数 |
 | 证书管理 | `cert_status()`、`open_acme()`、`menu_cert()` | `menu_global()` 的 `alns` 开关和上游证书路径 |
+| Argo-suoha 独立隧道 | `suoha_status()`、`open_suoha()`、`menu_suoha()` | 只在确认后下载官方脚本；状态只读，不自动删除/卸载/改防火墙 |
 | 安装路径、下载地址、安装后启动 | `install.sh` | `README.md`、`QUICKSTART.md`、远程安装和本地安装两条路径 |
 
 ### 必须保留的使用习惯
 
 - 主菜单、协议列表显示中文说明和协议名称，不展示 `rep`、`sspt` 等内部代号。**隐藏显示不等于删除命令**；保留原有变量名、子命令、执行预览和自动化用法。仅改文案时不顺手重写逻辑。
 - 主菜单 `8` 是证书管理，协议列表 `8` 是 Hysteria2（`hypt`），`14` 是 Shadowsocks-2022（`sspt`）。新选项优先追加，不重排旧编号。
+- 主菜单 `9` 是 Argo-suoha 独立隧道；它是独立项目，不是 Argosbx 的 Argo 协议，不占用本地 80，但会结束 xray 进程并写入自己的 systemd 单元，菜单必须先确认再运行。
 - `8` 或 `1 4 8` 一行一次回车进入端口设置；重复编号去重；无效编号整行重试；单独 `0` 或 `q` 立即返回，不进入全局配置。保留 SSH 标准输入，不能让下载管道吃掉交互输入。
 - `sbx` 是本仓库命令（旧名 `agsbx-ui` 由安装器在确认是本仓库脚本后移除），`agsbx` 是上游命令。不要建同名软链接。保持 Bash 低依赖，不要求用户安装 Python、Node 或图形界面。
 - `install.sh` 检查 Bash 文件头、行首的 `main "$@"` 和 `bash -n`。改入口时同步检查安装器，否则可能出现“本地能跑，远程装不上”。不要把入口改动混在纯菜单修复中。
