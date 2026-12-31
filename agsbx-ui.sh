@@ -22,6 +22,9 @@ AGSBX_REPO="yonggekkk/argosbx"
 AGSBX_RAW="https://raw.githubusercontent.com/${AGSBX_REPO}/main/argosbx.sh"
 AGSBX_UI_DIR="${AGSBX_UI_DIR:-$HOME/.agsbx-ui}"
 AGSBX_CACHE="$AGSBX_UI_DIR/cache/argosbx.sh"
+SOHUA_REPO="ttttwei/Argo-suoha"
+SOHUA_RAW="https://raw.githubusercontent.com/${SOHUA_REPO}/main/suoha.sh"
+SOHUA_DIR="/opt/suoha"
 STATE_FILE="$AGSBX_UI_DIR/last.env"
 
 # 协议变量（存在即启用；值为端口，空=随机）——顺序同上游 index.html
@@ -448,6 +451,67 @@ menu_cert() {
   note "申请后请在安装或重建节点时启用域名/IP 证书。本菜单不会自动重建节点。"
 }
 
+# Argo-suoha 是独立项目，不复制其业务逻辑；这里只负责状态提示、确认和调用官方脚本。
+suoha_status() {
+  local unit svc
+  if [[ -d $SOHUA_DIR || -x /usr/bin/suoha ]]; then
+    say "已检测到 Argo-suoha：$SOHUA_DIR（管理命令：suoha）"
+    [[ -s $SOHUA_DIR/v2ray.txt ]] && say "  节点链接文件：$SOHUA_DIR/v2ray.txt"
+  else
+    say "未检测到 Argo-suoha 服务模式安装（梭哈模式为临时运行，重启后失效）。"
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    for svc in cloudflared xray; do
+      unit="/etc/systemd/system/${svc}.service"
+      [[ -f $unit ]] || unit="/lib/systemd/system/${svc}.service"
+      if [[ -f $unit ]] && grep -q "$SOHUA_DIR" "$unit" 2>/dev/null; then
+        if systemctl is-active --quiet "${svc}.service" 2>/dev/null; then
+          say "  ● ${svc}.service 运行中"
+        else
+          say "  ○ ${svc}.service 未运行"
+        fi
+      fi
+    done
+  fi
+}
+
+open_suoha() (
+  local url="$SOHUA_RAW" tmp
+  cd /root || exit 1
+  tmp=$(mktemp /root/.agsbx-suoha.XXXXXX) || exit 1
+  trap 'rm -f "$tmp" "$tmp.clean"' EXIT
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --connect-timeout 10 --max-time 90 "$url" -o "$tmp" || exit 1
+  elif command -v wget >/dev/null 2>&1; then
+    wget -qO "$tmp" "$url" || exit 1
+  else
+    echo "需要 curl 或 wget" >&2
+    exit 1
+  fi
+  tr -d '\r' < "$tmp" > "$tmp.clean" || exit 1
+  grep -q '^#!/.*bash' "$tmp.clean" && grep -q 'suoha' "$tmp.clean" && bash -n "$tmp.clean" || exit 1
+  HOME=/root bash "$tmp.clean"
+)
+
+menu_suoha() {
+  (( EUID == 0 )) || { err "Argo-suoha 需要 root 权限。"; return; }
+  say "${C_B}== Argo-suoha 独立隧道（ttttwei/Argo-suoha）==${C_R}"
+  suoha_status
+  say "这是独立于 Argosbx 的 Cloudflare Tunnel 一键脚本，可创建 VMess/VLESS 节点，无需公网 IP。"
+  note "梭哈模式不需要域名，但重启后失效；服务模式需要 Cloudflare 托管域名，重启后保留。"
+  note "运行时会下载 Xray、cloudflared，可能安装依赖；服务模式会写入 /opt/suoha、/usr/bin/suoha 和 systemd 单元。"
+  note "官方脚本会结束系统中名为 xray/cloudflared-linux 的进程，并写入 /lib/systemd/system/xray.service、cloudflared.service；卸载会删除 ~/.cloudflared。"
+  if is_installed; then
+    note "检测到已安装 Argosbx：运行 Argo-suoha 可能中断现有 Xray 节点，请先备份并确认。"
+  fi
+  note "节点链接使用 Cloudflare 边缘的 80/443 端口；VPS 本地 Xray 监听 localhost 随机端口，不占用本地 80。"
+  note "本菜单不会自动修改防火墙，也不会自动卸载或重建 Argosbx 节点。"
+  ask_yes "下载并运行官方 Argo-suoha 脚本？" || return 0
+  open_suoha || err "Argo-suoha 下载、检查或运行失败，请查看上方提示。"
+  suoha_status
+  note "服务安装后可用命令 suoha 管理；卸载/清理请使用官方菜单，菜单壳不会自动删除。"
+}
+
 menu_status() {
   resolve_upstream || true
   say ""
@@ -497,7 +561,7 @@ sbx —— argosbx 交互式菜单壳
 环境变量：
   AGSBX_UI_DIR   缓存/状态目录（默认 ~/.agsbx-ui）
 
-说明：本壳只提问并组装环境变量，实际执行由上游 argosbx.sh 完成。
+说明：菜单 1-7 调用上游 argosbx.sh，菜单 8 调用 acme-yg，菜单 9 调用 Argo-suoha。
 EOF
 }
 
@@ -506,7 +570,7 @@ main() {
     --help|-h) usage; exit 0 ;;
     --version|-v)
       resolve_upstream >/dev/null 2>&1 || true
-      echo "sbx 版本：V2.1.3"
+      echo "sbx 版本：V2.2.0"
       echo "上游 argosbx 版本：$(upstream_version "$AGSBX_CACHE")"
       echo "上游地址：$AGSBX_RAW"
       exit 0 ;;
@@ -529,6 +593,7 @@ main() {
     say "  6) ${C_B}卸载脚本和服务${C_R}"
     say "  7) ${C_B}查看运行状态和版本${C_R}"
     say "  8) ${C_B}证书管理${C_R}（申请、查询、续期、删除）"
+    say "  9) ${C_B}Argo-suoha 独立隧道${C_R}（VMess/VLESS，无需公网 IP）"
     say "  0) 退出"
     say ""
     ask "请输入数字" ""
@@ -550,6 +615,7 @@ main() {
       6) menu_del ;;
       7) menu_status ;;
       8) menu_cert ;;
+      9) menu_suoha ;;
       0) say "再见"; break ;;
       "") ;;
       *) err "无效输入：$ASK_VALUE" ;;
