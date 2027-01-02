@@ -12,7 +12,7 @@
 bash -c 's=$(curl -fsSL https://raw.githubusercontent.com/GuuVa999/agsbx-ui/main/install.sh) && bash -c "$s" agsbx-install --run'
 ```
 
-此命令会运行 GitHub 上的代码，请先确认信任来源。只安装交互菜单，实际部署需在菜单里另行确认。再次打开：
+此命令会运行 GitHub 上的代码，请先确认信任来源。只安装交互菜单，实际部署需在菜单里手动选择执行。再次打开：
 
 ```bash
 sbx
@@ -20,7 +20,7 @@ sbx
 
 root 安装到 `/usr/local/bin/sbx`；普通用户安装到 `~/bin/sbx`，若目录不在 PATH，请直接用完整路径。安装器会在确认是本仓库旧版脚本后移除旧命令 `agsbx-ui`；`~/.agsbx-ui/` 状态目录和 `~/agsbx-ui.last` 保持原名，原有配置继续可用。安装器不会改动启动文件，不创建与上游 `agsbx` 同名的命令。重复安装可更新菜单。
 
-**更新前先区分目标：** 更新交互菜单请重新运行上面的安装命令；刷新 Argosbx 上游脚本缓存用 `sbx --update`；更新代理内核用主菜单 `5`；管理证书用主菜单 `8`；Argo-suoha 由主菜单 `9` 每次下载官方最新脚本。只更新菜单不需要卸载或重建节点。
+**更新前先区分目标：** 更新交互菜单请重新运行上面的安装命令；刷新 Argosbx 上游脚本缓存用 `sbx --update`；更新代理内核用主菜单 `6`；管理证书用主菜单 `9`；Argo-suoha 由主菜单 `10` 每次下载官方最新脚本。只更新菜单不需要卸载或重建节点。
 
 本地仓库也可以这样运行：
 
@@ -34,25 +34,30 @@ bash agsbx-ui.sh       # 不安装，直接打开菜单
 | 选项 | 作用 | 等价上游命令 |
 |---|---|---|
 | 1 | 安装，选择协议与全局项 | `变量... bash argosbx.sh` |
-| 2 | 复用上次填写的配置并重建 | `变量... bash argosbx.sh rep` |
-| 3 | 显示节点信息 | `bash argosbx.sh list` |
-| 4 | 重启服务 | `bash argosbx.sh res` |
-| 5 | 更新内核 | `bash argosbx.sh upx`、`ups` 或 `upa` |
-| 6 | 卸载上游服务及配置，不是仅删除菜单 | `bash argosbx.sh del` |
-| 7 | 状态 / 版本检查 | 菜单自带 |
-| 8 | 域名与 IP 证书管理 | 先查看本地状态，确认后调用 [acme-yg](https://github.com/yonggekkk/acme-yg) |
-| 9 | Argo-suoha 独立隧道（VMess/VLESS，无需公网 IP） | 确认后调用 [ttttwei/Argo-suoha](https://github.com/ttttwei/Argo-suoha) 官方 `suoha.sh` |
+| 2 | 增减协议：在当前配置上添加或移除协议，保留全局项后重建 | `变量... bash argosbx.sh rep` |
+| 3 | 复用上次填写的配置并重建 | `变量... bash argosbx.sh rep` |
+| 4 | 显示节点信息 | `bash argosbx.sh list` |
+| 5 | 重启服务 | `bash argosbx.sh res` |
+| 6 | 更新内核 | `bash argosbx.sh upx`、`ups` 或 `upa` |
+| 7 | 卸载上游服务及配置，不是仅删除菜单 | `bash argosbx.sh del` |
+| 8 | 状态 / 版本检查 | 菜单自带 |
+| 9 | 域名与 IP 证书管理 | 先查看本地状态，确认后调用 [acme-yg](https://github.com/yonggekkk/acme-yg) |
+| 10 | Argo-suoha 独立隧道（VMess/VLESS，无需公网 IP） | 确认后调用 [ttttwei/Argo-suoha](https://github.com/ttttwei/Argo-suoha) 官方 `suoha.sh` |
+
+首次安装、重建、增减协议在收集完问答后直接执行，不再额外询问“确认执行？”；菜单 `4` 查看节点、`5` 重启、`6` 更新内核会打印等价命令后直接执行。涉及删除或外部工具的入口仍保留各自的一次确认：菜单 `7` 卸载前询问“确认卸载？”，菜单 `9` 证书和菜单 `10` Argo-suoha 在下载运行前确认；菜单 `3` 仍会先问是否修改上次配置。
+
+V2.3.0 起主菜单编号为：`2` 增减协议，原 `2-9` 顺延为 `3-10`（重建 `3`、节点信息 `4`、重启 `5`、更新内核 `6`、卸载 `7`、状态 `8`、证书 `9`、Argo-suoha `10`）。从 V2.2.0 及更早版本升级时请留意编号变化。
 
 证书管理需要 root。证书和私钥位于 `/root/ygkkkca/`。上游证书工具可能安装依赖或改写系统 DNS，80 端口模式会强制释放端口，重新申请或卸载可能删除已有证书。操作前请备份。申请后需在安装或重建节点时启用域名/IP 证书，不会自动切换现有节点。
 
 ### Argo-suoha 独立隧道
 
-主菜单 `9` 是独立于 Argosbx 的 [Argo-suoha](https://github.com/ttttwei/Argo-suoha) 入口，适合没有公网 IP 或 NAT 的机器。它需要 root；先确认，再下载官方 `suoha.sh` 到临时文件，校验后从 `/root` 运行，交互流程由官方脚本接管。
+主菜单 `10` 是独立于 Argosbx 的 [Argo-suoha](https://github.com/ttttwei/Argo-suoha) 入口，适合没有公网 IP 或 NAT 的机器。它需要 root；先确认，再下载官方 `suoha.sh` 到临时文件，校验后从 `/root` 运行，交互流程由官方脚本接管。
 
 - **两种模式：** 梭哈模式不需要域名，重启后失效；服务模式需要 Cloudflare 托管域名，重启后保留，安装后可用 `suoha` 命令管理。
 - **端口：** 节点链接使用 Cloudflare 边缘的 `80/443`，VPS 本地 Xray 只监听 `localhost` 的随机端口，不占用本地 `80`，因此不会直接占用 acme-yg 的 80 端口。但它会结束系统中命令行含 `xray` 的进程，并写入 `/lib/systemd/system/xray.service`、`cloudflared.service`，卸载会删除 `~/.cloudflared`；如果已安装 Argosbx，请先备份，谨慎同时使用。
 - **不会自动做的事：** 本菜单不会自动放行或关闭防火墙端口，不会自动卸载 Argo-suoha，也不会自动重建 Argosbx 节点。
-- **使用前：** 官方脚本会下载 Xray/cloudflared，可能安装 `unzip` 等依赖；服务模式会登录 Cloudflare 并写入 systemd 单元。只更新菜单时重新运行上方安装命令；Argo-suoha 自身的脚本在每次从菜单 `9` 打开时重新下载。
+- **使用前：** 官方脚本会下载 Xray/cloudflared，可能安装 `unzip` 等依赖；服务模式会登录 Cloudflare 并写入 systemd 单元。只更新菜单时重新运行上方安装命令；Argo-suoha 自身的脚本在每次从菜单 `10` 打开时重新下载。
 
 其它入口：
 
@@ -70,7 +75,9 @@ vlpt="443" vmpt="8443" warp="s4" sub="y" bash argosbx.sh
 
 ## 交互问答与上游变量
 
-输入 `8` 或 `1 4 8` 后按一次回车就进入端口设置。重复编号自动去重；单独输入 `0` 或 `q` 返回主菜单。协议变量存在即启用，值为端口，空值表示随机。
+输入 `8` 或 `1 4 8` 后按一次回车就进入端口设置。重复编号自动去重；单独输入 `0` 或 `q` 返回主菜单。编辑已有配置或使用主菜单 `2` 时，可用 `-编号` 移除协议（例如 `-2` 移除 Vless-xhttp-reality-enc），也可在同一行混合添加和移除（例如 `3 -8`）；至少要保留一个协议，移除全部会被撤销。协议变量存在即启用，值为端口，空值表示随机。
+
+主菜单 `2` 会读取 `~/.agsbx-ui/last.env`，列出全部协议的“已选/未选”状态；只修改协议集合，保留全局项和未移除协议的端口，只为新添加的协议询问端口，确认有变化后直接调用上游 `rep` 重建。没有变化时不会重建。如果移除的协议正是 Argo 隧道主协议，会同时关闭 Argo 隧道配置（清除 `argo`、`agqc`、`agn`、`agk`）；重新启用需在菜单 `1`/`3` 的全局配置里设置。
 
 | 变量 | 协议 | 内核 |
 |---|---|---|
@@ -118,7 +125,7 @@ vlpt="443" vmpt="8443" warp="s4" sub="y" bash argosbx.sh
 ~/agsbx/              上游自己的安装目录
 ```
 
-菜单在确认执行后才把本次输入写入 `last.env`，仍可能包含明文 UUID、订阅密码和隧道 Token。建议在私有终端中使用，先执行 `umask 077`，检查已有文件访问权限，不要分享终端截图或状态文件。执行 rep 前请核对所有变量并备份配置。
+菜单在真正调用上游前把本次输入写入 `last.env`（首次安装与 `rep` 流程），该文件仍可能包含明文 UUID、订阅密码和隧道 Token。建议在私有终端中使用，先执行 `umask 077`，检查已有文件访问权限，不要分享终端截图或状态文件。执行 rep 前请核对所有变量并备份配置。
 
 ## 跟随更新和适配点
 

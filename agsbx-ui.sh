@@ -47,7 +47,7 @@ err()  { printf '%b[x] %s%b\n' "$C_RD" "$*" "$C_R"; }
 
 # ================================================================ 键值表
 KV_FILE="$(mktemp "${TMPDIR:-/tmp}/agsbx-kv.XXXXXX")" || exit 1
-trap 'rm -f "$KV_FILE" "$KV_FILE.tmp"' EXIT
+trap 'rm -f "$KV_FILE" "$KV_FILE.tmp" "$KV_FILE.bak"' EXIT
 
 kv_clear() { : > "$KV_FILE"; }
 kv_has()   { grep -q "^$1=" "$KV_FILE" 2>/dev/null; }
@@ -147,7 +147,6 @@ run_upstream() { # run_upstream [子命令]
   line
   printf '%s\n' "${cmdstr:+$cmdstr }bash argosbx.sh${*:+ $*}"
   line
-  ask_yes "确认执行？" || { note "已取消"; return 1; }
   if [[ $# == 0 || ${1:-} == rep ]]; then save_state; fi
   mkdir -p "$AGSBX_UI_DIR" 2>/dev/null
   { [ -n "$cmdstr" ] && printf '%s\n' "$cmdstr"; [ $# -gt 0 ] && printf '%s\n' "$*"; } > "$AGSBX_UI_DIR/last.cmd" 2>/dev/null
@@ -226,9 +225,82 @@ ask_port() {
   fi
 }
 
+# 读取一行协议操作：编号=添加，-编号=移除（如 -2），重复编号自动合并。
+# 成功返回 0，变更结果写入 PICK_ADDED / PICK_REMOVED / PICK_CHANGED；0/q/EOF 返回 1。
+PICK_ADDED=""
+PICK_REMOVED=""
+PICK_CHANGED=0
+prompt_protocol_ops() {
+  local token idx k valid
+  local -a names choices
+  read -r -a names <<< "$PROTO_VARS"
+  while :; do
+    ask "协议编号" ""
+    [ "$ASK_EOF" = 0 ] || return 1
+    read -r -a choices <<< "$ASK_VALUE"
+    if (( ${#choices[@]} == 0 )); then
+      if has_any_proto; then
+        PICK_ADDED=""; PICK_REMOVED=""; PICK_CHANGED=0
+        return 0
+      fi
+      err "请至少选择一个协议，或输入 0 返回。"
+      continue
+    fi
+    if (( ${#choices[@]} == 1 )); then
+      case "${choices[0]}" in 0|q|Q) return 1 ;; esac
+    fi
+    valid=1
+    for token in "${choices[@]}"; do
+      if [[ $token =~ ^-[1-9][0-9]?$ ]]; then
+        idx=${token#-}
+      elif [[ $token =~ ^[1-9][0-9]?$ ]]; then
+        idx=$token
+      else
+        valid=0
+        break
+      fi
+      (( idx <= ${#names[@]} )) || { valid=0; break; }
+    done
+    if (( ! valid )); then
+      err "编号应为 1 到 ${#names[@]}（移除请写 -编号，如 -2），请重新输入整行。"
+      continue
+    fi
+    cp -f "$KV_FILE" "$KV_FILE.bak" || return 1
+    for token in "${choices[@]}"; do
+      if [[ $token == -* ]]; then
+        idx=${token#-}; k=${names[$((idx-1))]}
+        kv_has "$k" && kv_del "$k"
+      else
+        k=${names[$((token-1))]}
+        kv_has "$k" || kv_set "$k" ""
+      fi
+    done
+    if ! has_any_proto; then
+      cp -f "$KV_FILE.bak" "$KV_FILE"
+      err "至少需要保留一个协议，已撤销本次修改。"
+      continue
+    fi
+    PICK_ADDED=""; PICK_REMOVED=""; PICK_CHANGED=0
+    for k in "${names[@]}"; do
+      if kv_has "$k"; then
+        if ! grep -q "^$k=" "$KV_FILE.bak"; then
+          PICK_ADDED+="$k "; PICK_CHANGED=1
+          ok "已添加 $(proto_desc "$k")"
+        fi
+      elif grep -q "^$k=" "$KV_FILE.bak"; then
+        PICK_REMOVED+="$k "; PICK_CHANGED=1
+        note "已移除 $(proto_desc "$k")"
+      fi
+    done
+    PICK_ADDED=${PICK_ADDED% }
+    PICK_REMOVED=${PICK_REMOVED% }
+    return 0
+  done
+}
+
 menu_protocols() {
-  local i=1 k idx key valid
-  local -a names choices selected
+  local i=1 k
+  local -a names
   read -r -a names <<< "$PROTO_VARS"
   say ""
   say "${C_B}== 选择协议（单选 8，多选 1 4 8；回车进入端口设置，0 返回）==${C_R}"
@@ -236,37 +308,8 @@ menu_protocols() {
     printf '  %2d) %s\n' "$i" "$(proto_desc "$k")"
     i=$((i+1))
   done
-  if has_any_proto; then note "保留原协议，可追加编号；直接回车继续。"; fi
-  while :; do
-    ask "协议编号" ""
-    [ "$ASK_EOF" = 0 ] || return 1
-    read -r -a choices <<< "$ASK_VALUE"
-    if (( ${#choices[@]} == 0 )); then
-      has_any_proto && break
-      err "请至少选择一个协议，或输入 0 返回。"
-      continue
-    fi
-    if (( ${#choices[@]} == 1 )); then
-      case ${choices[0]} in 0|q|Q) return 1 ;; esac
-    fi
-    selected=()
-    valid=1
-    for idx in "${choices[@]}"; do
-      if [[ ! $idx =~ ^[1-9][0-9]?$ ]] || (( idx > ${#names[@]} )); then
-        err "编号应为 1 到 ${#names[@]}，请重新输入整行。"
-        valid=0
-        break
-      fi
-      selected[idx-1]=1
-    done
-    (( valid )) || continue
-    for i in "${!selected[@]}"; do
-      key=${names[i]}
-      kv_has "$key" || kv_set "$key" ""
-      ok "已选择 $(proto_desc "$key")"
-    done
-    break
-  done
+  if has_any_proto; then note "保留原协议：可追加编号，或用 -编号 移除（如 -2）；直接回车继续。"; fi
+  prompt_protocol_ops || return 1
   say ""
   say "${C_B}== 端口（回车=随机）==${C_R}"
   for k in "${names[@]}"; do
@@ -290,7 +333,7 @@ menu_global() {
     kv_put reym "$ASK_VALUE"
   fi
 
-  note "可先在主菜单 8 申请证书；若缺少私钥，启用后上游可能调用证书工具。"
+  note "可先在主菜单 9 申请证书；若缺少私钥，启用后上游可能调用证书工具。"
   if ask_yes "启用域名/IP证书 TLS（alns）？"; then
     kv_set alns y
     if ! kv_has nvpt; then
@@ -368,6 +411,45 @@ clear_argo() {
 }
 
 has_any_proto() { local k; for k in $PROTO_VARS; do kv_has "$k" && return 0; done; return 1; }
+
+show_protocol_list() {
+  local i=1 k v
+  for k in $PROTO_VARS; do
+    if kv_has "$k"; then
+      v="$(kv_get "$k")"
+      printf '  %2d) [已选] %s（端口：%s）\n' "$i" "$(proto_desc "$k")" "${v:-随机}"
+    else
+      printf '  %2d) [未选] %s\n' "$i" "$(proto_desc "$k")"
+    fi
+    i=$((i+1))
+  done
+}
+
+# 主菜单 2：只改协议集合，保留全局项和未移除协议的端口，随后直接 rep 重建。
+menu_edit_protocols() {
+  local k mainproto
+  load_state || { err "没有上次配置，请先执行 1) 安装或重新配置"; return; }
+  has_any_proto || { err "当前配置没有协议，请先执行 1) 安装或重新配置"; return; }
+  say ""
+  say "${C_B}== 增减协议（保留全局配置；重建后生效）==${C_R}"
+  show_protocol_list
+  say ""
+  note "输入编号添加，输入 -编号 移除（如 -2）；多个用空格分隔；直接回车不修改，0 返回。"
+  prompt_protocol_ops || { note "已取消，未修改协议。"; return; }
+  if [ "$PICK_CHANGED" != 1 ]; then note "协议未变化，未执行重建。"; return; fi
+  for k in $PICK_ADDED; do
+    ask_port "$k"
+    if [ "$ASK_EOF" != 0 ]; then err "输入结束，已取消修改。"; return; fi
+  done
+  mainproto="$(kv_get argo)"
+  if [ -n "$mainproto" ] && ! kv_has "$mainproto"; then
+    clear_argo
+    note "Argo 主协议已移除，已同时关闭 Argo 隧道配置。"
+  fi
+  say ""
+  show_selection
+  run_upstream rep || true
+}
 
 menu_install() {
   kv_clear
@@ -561,7 +643,7 @@ sbx —— argosbx 交互式菜单壳
 环境变量：
   AGSBX_UI_DIR   缓存/状态目录（默认 ~/.agsbx-ui）
 
-说明：菜单 1-7 调用上游 argosbx.sh，菜单 8 调用 acme-yg，菜单 9 调用 Argo-suoha。
+说明：菜单 1-7 调用上游 argosbx.sh（2 增减协议，3 复用配置重建），菜单 8 为状态与版本检查，菜单 9 调用 acme-yg，菜单 10 调用 Argo-suoha。
 EOF
 }
 
@@ -570,7 +652,7 @@ main() {
     --help|-h) usage; exit 0 ;;
     --version|-v)
       resolve_upstream >/dev/null 2>&1 || true
-      echo "sbx 版本：V2.2.0"
+      echo "sbx 版本：V2.3.0"
       echo "上游 argosbx 版本：$(upstream_version "$AGSBX_CACHE")"
       echo "上游地址：$AGSBX_RAW"
       exit 0 ;;
@@ -586,24 +668,26 @@ main() {
     banner
     say ""
     say "  1) ${C_B}安装或重新配置${C_R}"
-    say "  2) ${C_B}使用上次配置重建${C_R}"
-    say "  3) ${C_B}查看节点信息${C_R}"
-    say "  4) ${C_B}重启服务${C_R}"
-    say "  5) ${C_B}更新内核${C_R}（Xray、Sing-box、Argo）"
-    say "  6) ${C_B}卸载脚本和服务${C_R}"
-    say "  7) ${C_B}查看运行状态和版本${C_R}"
-    say "  8) ${C_B}证书管理${C_R}（申请、查询、续期、删除）"
-    say "  9) ${C_B}Argo-suoha 独立隧道${C_R}（VMess/VLESS，无需公网 IP）"
+    say "  2) ${C_B}增减协议${C_R}（在当前配置上添加或移除，然后重建）"
+    say "  3) ${C_B}使用上次配置重建${C_R}"
+    say "  4) ${C_B}查看节点信息${C_R}"
+    say "  5) ${C_B}重启服务${C_R}"
+    say "  6) ${C_B}更新内核${C_R}（Xray、Sing-box、Argo）"
+    say "  7) ${C_B}卸载脚本和服务${C_R}"
+    say "  8) ${C_B}查看运行状态和版本${C_R}"
+    say "  9) ${C_B}证书管理${C_R}（申请、查询、续期、删除）"
+    say " 10) ${C_B}Argo-suoha 独立隧道${C_R}（VMess/VLESS，无需公网 IP）"
     say "  0) 退出"
     say ""
     ask "请输入数字" ""
     [ "$ASK_EOF" = 1 ] && { say ""; say "输入结束，退出。"; break; }
     case "$ASK_VALUE" in
       1) menu_install; [ $? -eq 2 ] && continue ;;
-      2) menu_rep; [ $? -eq 2 ] && continue ;;
-      3) menu_shortcut list ;;
-      4) menu_shortcut res ;;
-      5)
+      2) menu_edit_protocols ;;
+      3) menu_rep; [ $? -eq 2 ] && continue ;;
+      4) menu_shortcut list ;;
+      5) menu_shortcut res ;;
+      6)
         ask "选择内核 x=upx(ray) / s=ups(sing-box) / a=upa(argo)" ""
         case "$ASK_VALUE" in
           x|X|upx) menu_shortcut upx ;;
@@ -612,10 +696,10 @@ main() {
           "") ;;
           *) err "无效选择：$ASK_VALUE" ;;
         esac ;;
-      6) menu_del ;;
-      7) menu_status ;;
-      8) menu_cert ;;
-      9) menu_suoha ;;
+      7) menu_del ;;
+      8) menu_status ;;
+      9) menu_cert ;;
+      10) menu_suoha ;;
       0) say "再见"; break ;;
       "") ;;
       *) err "无效输入：$ASK_VALUE" ;;
