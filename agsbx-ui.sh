@@ -231,7 +231,7 @@ PICK_ADDED=""
 PICK_REMOVED=""
 PICK_CHANGED=0
 prompt_protocol_ops() {
-  local token idx k valid
+  local token idx k valid oldv
   local -a names choices
   read -r -a names <<< "$PROTO_VARS"
   while :; do
@@ -272,7 +272,13 @@ prompt_protocol_ops() {
         kv_has "$k" && kv_del "$k"
       else
         k=${names[$((token-1))]}
-        kv_has "$k" || kv_set "$k" ""
+        if ! kv_has "$k"; then
+          oldv=""
+          if grep -q "^$k=" "$KV_FILE.bak"; then
+            oldv="$(sed -n "s/^$k=//p" "$KV_FILE.bak" | head -n1)"
+          fi
+          kv_set "$k" "$oldv"
+        fi
       fi
     done
     if ! has_any_proto; then
@@ -652,7 +658,7 @@ main() {
     --help|-h) usage; exit 0 ;;
     --version|-v)
       resolve_upstream >/dev/null 2>&1 || true
-      echo "sbx 版本：V2.3.0"
+      echo "sbx 版本：V2.3.1"
       echo "上游 argosbx 版本：$(upstream_version "$AGSBX_CACHE")"
       echo "上游地址：$AGSBX_RAW"
       exit 0 ;;
